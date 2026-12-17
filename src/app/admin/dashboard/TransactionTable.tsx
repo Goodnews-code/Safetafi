@@ -197,6 +197,11 @@ export default function TransactionTable({ transactions, title = "All Orders", o
               <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(34,197,94,0.6)]" />
               VERIFIED
             </span>
+          ) : tr.status === "pending" ? (
+            <span className="inline-flex items-center gap-1.5 bg-amber-50/50 text-amber-700 text-[9px] font-black uppercase tracking-[0.1em] px-3 py-1.5 rounded-full border border-amber-100">
+              <span className="w-1.5 h-1.5 bg-amber-500 rounded-full" />
+              PENDING
+            </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 bg-red-50/50 text-red-700 text-[9px] font-black uppercase tracking-[0.1em] px-3 py-1.5 rounded-full border border-red-100">
               <span className="w-1.5 h-1.5 bg-red-500 rounded-full" />

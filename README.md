@@ -13,7 +13,7 @@ SAFETAFI is a Next.js web application for a Nigerian transport and logistics com
 
 ## Key Features
 
-- **Multi-Gateway Payments:** Support for both Paystack and Monnify.
+- **Multi-Gateway Payments:** Support for Paystack, Monnify, and MuvMonie.
   - **Dynamic Inactive Location Filtering:** The checkout portal dynamically parses and filters out any pickup points disabled by the admin in real-time, preventing unauthorized bookings.
   - **Active Selection Correction:** If a customer's previously selected location becomes disabled during their session, the checkout selection seamlessly auto-resets to the first active pickup point.
 - **Improved Hydration Resilience:** Safe and warning-free SSR rendering optimized against common browser extension injects (like Grammarly) on the primary body wrapper.
@@ -28,7 +28,7 @@ SAFETAFI is a Next.js web application for a Nigerian transport and logistics com
 
 - **Framework:** Next.js 16 (App Router)
 - **Database:** Supabase
-- **Payments:** Paystack & Monnify
+- **Payments:** Paystack, Monnify & MuvMonie
 - **Styling:** Tailwind CSS v4
 - **Deployment:** Netlify
 
@@ -62,6 +62,12 @@ PAYSTACK_SECRET_KEY=your_paystack_secret_key
 NEXT_PUBLIC_MONNIFY_API_KEY=your_monnify_api_key
 MONNIFY_SECRET_KEY=your_monnify_secret_key
 NEXT_PUBLIC_MONNIFY_CONTRACT_CODE=your_monnify_contract_code
+
+   # MuvMonie
+   MUVMONIE_API_BASE=https://api.muvmonie.com
+   MUVMONIE_API_KEY=mm_live_your_api_key
+   MUVMONIE_WEBHOOK_SECRET=your_muvmonie_webhook_secret
+   NEXT_PUBLIC_SITE_URL=https://safetafi.netlify.app
 
 # Configuration
 NEXT_PUBLIC_PAYMENT_GATEWAY=paystack # or 'monnify'
