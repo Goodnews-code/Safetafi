@@ -49,16 +49,48 @@ function apiBase() {
   return (process.env.MUVMONIE_API_BASE || "https://api.muvmonie.com").replace(/\/+$/, "");
 }
 
+/** True when calling Supabase functions directly instead of api.muvmonie.com. */
+function usesDirectFunctions() {
+  return /supabase\.co\/functions\/v1$/i.test(apiBase());
+}
+
+function checkoutCreateUrl() {
+  const base = apiBase();
+  return usesDirectFunctions() ? `${base}/create-checkout` : `${base}/v1/checkout`;
+}
+
+function checkoutStatusUrl(sessionId: string) {
+  const base = apiBase();
+  const q = `sessionId=${encodeURIComponent(sessionId)}`;
+  return usesDirectFunctions()
+    ? `${base}/checkout-status?${q}`
+    : `${base}/v1/checkout/status?${q}`;
+}
+
 export function muvmonieConfigured() {
   return Boolean(process.env.MUVMONIE_API_KEY);
 }
 
 function muvmonieHeaders(extra: Record<string, string> = {}) {
-  return {
+  const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    Accept: "application/json",
+    // Cloudflare Browser Integrity Check on api.muvmonie.com blocks some
+    // server/default clients with HTTP 403 (error 1010) without a UA.
+    "User-Agent": "Safetafi-Server/1.0",
     "X-API-Key": process.env.MUVMONIE_API_KEY || "",
     ...extra,
   };
+
+  // Direct function calls need the public anon key when verify_jwt is on
+  // (checkout-status). Create-checkout itself allows the merchant API key alone.
+  const anon = (process.env.MUVMONIE_ANON_KEY || "").trim();
+  if (usesDirectFunctions() && anon) {
+    headers.apikey = anon;
+    headers.Authorization = `Bearer ${anon}`;
+  }
+
+  return headers;
 }
 
 export function siteOrigin(req: Request) {
@@ -92,25 +124,53 @@ export async function createMuvmonieCheckout(input: {
   customerEmail: string;
   redirectUrl: string;
 }) {
-  const res = await fetch(`${apiBase()}/v1/checkout`, {
+  const res = await fetch(checkoutCreateUrl(), {
     method: "POST",
     headers: muvmonieHeaders(),
     body: JSON.stringify(input),
   });
-  const data = (await res.json().catch(() => null)) as CheckoutSessionResponse | null;
+  const raw = await res.text();
+  let data: CheckoutSessionResponse | null = null;
+  try {
+    data = JSON.parse(raw) as CheckoutSessionResponse;
+  } catch {
+    data = null;
+  }
   if (!res.ok || !data?.ok || !data.sessionId || !data.checkoutUrl) {
-    throw new Error(data?.error || data?.message || `MuvMonie checkout failed (HTTP ${res.status})`);
+    if (data?.error || data?.message) {
+      throw new Error(data.error || data.message);
+    }
+    if (/1010/.test(raw)) {
+      throw new Error(
+        "MuvMonie gateway blocked this server request (Cloudflare 1010). " +
+          "Set MUVMONIE_API_BASE to the Supabase functions URL to bypass it.",
+      );
+    }
+    throw new Error(raw?.slice(0, 180) || `MuvMonie checkout failed (HTTP ${res.status})`);
   }
   return data;
 }
 
 export async function getMuvmonieCheckoutStatus(sessionId: string) {
-  const res = await fetch(
-    `${apiBase()}/v1/checkout/status?sessionId=${encodeURIComponent(sessionId)}`,
-  );
-  const data = (await res.json().catch(() => null)) as CheckoutStatusResponse | null;
+  const res = await fetch(checkoutStatusUrl(sessionId), {
+    headers: muvmonieHeaders(),
+  });
+  const raw = await res.text();
+  let data: CheckoutStatusResponse | null = null;
+  try {
+    data = JSON.parse(raw) as CheckoutStatusResponse;
+  } catch {
+    data = null;
+  }
   if (!res.ok || !data?.ok) {
-    throw new Error(data?.error || `MuvMonie status failed (HTTP ${res.status})`);
+    if (data?.error) throw new Error(data.error);
+    if (/1010/.test(raw)) {
+      throw new Error(
+        "MuvMonie gateway blocked this server request (Cloudflare 1010). " +
+          "Set MUVMONIE_API_BASE to the Supabase functions URL to bypass it.",
+      );
+    }
+    throw new Error(raw?.slice(0, 180) || `MuvMonie status failed (HTTP ${res.status})`);
   }
   return data;
 }
