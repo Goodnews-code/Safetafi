@@ -65,8 +65,6 @@ NEXT_PUBLIC_MONNIFY_CONTRACT_CODE=your_monnify_contract_code
 
    # MuvMonie
    MUVMONIE_API_BASE=https://api.muvmonie.com
-   # If Netlify gets HTTP 403 from api.muvmonie.com, use:
-   # MUVMONIE_API_BASE=https://nelmizpaeyboeybqgsbw.supabase.co/functions/v1
    MUVMONIE_API_KEY=mm_live_your_api_key
    MUVMONIE_WEBHOOK_SECRET=your_muvmonie_webhook_secret
    NEXT_PUBLIC_SITE_URL=https://safetafi.netlify.app
