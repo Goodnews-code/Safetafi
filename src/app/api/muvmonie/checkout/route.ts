@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabase } from "@/lib/supabase";
-import { hasSupabaseConfig, saveLocalBooking } from "@/lib/localBookings";
 import {
   createMuvmonieCheckout,
-  encodePendingDescription,
   muvmonieConfigured,
   resolveLiveServiceAmount,
   siteOrigin,
@@ -58,6 +55,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Do not write to transactions here. Unpaid attempts must not appear on the
+    // admin dashboard. The paid booking is inserted only after MuvMonie confirms.
     const customOrderId = `SFTF_MUV_${Date.now()}`;
     const redirectUrl = `${siteOrigin(req)}/pay/return?order=${encodeURIComponent(customOrderId)}`;
     const session = await createMuvmonieCheckout({
@@ -67,35 +66,6 @@ export async function POST(req: NextRequest) {
       redirectUrl,
     });
 
-    const pendingBooking = {
-      reference: customOrderId,
-      amount: liveAmount,
-      currency: "NGN",
-      email: booking.email,
-      phone: booking.phone,
-      customer_name: booking.name,
-      service: booking.service,
-      destination: booking.destination,
-      date: booking.date,
-      description: encodePendingDescription(session.sessionId!, booking.description),
-      status: "pending",
-      paid_at: null,
-    };
-
-    if (!hasSupabaseConfig()) {
-      saveLocalBooking(pendingBooking);
-    } else {
-      const supabase = getSupabase();
-      const { error } = await supabase.from("transactions").insert([pendingBooking]);
-      if (error) {
-        console.error("Failed to store pending MuvMonie booking:", error);
-        return NextResponse.json(
-          { status: false, message: "Could not start this booking. Please try again." },
-          { status: 500 },
-        );
-      }
-    }
-
     return NextResponse.json({
       status: true,
       customOrderId,
@@ -104,6 +74,17 @@ export async function POST(req: NextRequest) {
       amount: session.amount ?? liveAmount,
       feeAmount: session.feeAmount ?? 50,
       payableAmount: session.payableAmount ?? liveAmount + 50,
+      booking: {
+        name: booking.name,
+        email: booking.email,
+        phone: booking.phone,
+        service: booking.service,
+        destination: booking.destination,
+        date: booking.date,
+        description: booking.description,
+        amount: liveAmount,
+        tripDirection: booking.tripDirection,
+      },
     });
   } catch (error) {
     console.error("MuvMonie checkout error:", error);

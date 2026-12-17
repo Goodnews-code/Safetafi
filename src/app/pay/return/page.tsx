@@ -18,29 +18,47 @@ export default function MuvmonieReturnPage() {
     }
 
     const storedCheckoutUrl = sessionStorage.getItem(`muvmonie.checkoutUrl.${order}`) || "";
+    const sessionId = sessionStorage.getItem(`muvmonie.sessionId.${order}`) || "";
+    let booking: Record<string, unknown> | undefined;
+    try {
+      booking = JSON.parse(sessionStorage.getItem(`muvmonie.booking.${order}`) || "null") || undefined;
+    } catch {
+      booking = undefined;
+    }
     setCheckoutUrl(storedCheckoutUrl);
 
     let active = true;
     let attempts = 0;
     const maxAttempts = 200;
 
+    function clearStored() {
+      sessionStorage.removeItem(`muvmonie.checkoutUrl.${order}`);
+      sessionStorage.removeItem(`muvmonie.sessionId.${order}`);
+      sessionStorage.removeItem(`muvmonie.booking.${order}`);
+    }
+
     async function check() {
       attempts += 1;
       try {
-        const res = await fetch(`/api/muvmonie/status?order=${encodeURIComponent(order)}`);
+        const res = await fetch("/api/muvmonie/status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order, sessionId, booking }),
+        });
         const data = await res.json();
         if (!active) return;
 
         if (data.status && data.paymentStatus === "confirmed") {
           setOk(true);
           setMessage("Payment confirmed. Your Safetafi booking is now recorded.");
-          sessionStorage.removeItem(`muvmonie.checkoutUrl.${order}`);
+          clearStored();
           return;
         }
 
         if (data.paymentStatus === "expired") {
           setOk(false);
           setMessage("This payment session expired. Please start the booking again.");
+          clearStored();
           return;
         }
 

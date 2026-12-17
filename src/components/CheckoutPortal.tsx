@@ -263,6 +263,11 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
         return;
       }
       sessionStorage.setItem(`muvmonie.checkoutUrl.${data.customOrderId}`, data.checkoutUrl);
+      sessionStorage.setItem(`muvmonie.sessionId.${data.customOrderId}`, data.sessionId || "");
+      sessionStorage.setItem(
+        `muvmonie.booking.${data.customOrderId}`,
+        JSON.stringify(data.booking || { ...details, amount: data.amount, trip_direction: tripDirection }),
+      );
       if (checkoutTab) {
         checkoutTab.location.href = data.checkoutUrl;
       }

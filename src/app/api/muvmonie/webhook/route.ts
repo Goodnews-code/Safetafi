@@ -29,7 +29,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: true, message: "Ignored" });
     }
 
-    const amount = Number(event.orderAmount || 0);
+    // Write to transactions only on verified payment — never for unpaid checkouts.
+    const amount = Number(event.orderAmount || event.amount || 0);
     await recordConfirmedBooking({
       customOrderId: event.customOrderId,
       amount,

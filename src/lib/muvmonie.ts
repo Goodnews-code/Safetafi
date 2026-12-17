@@ -232,86 +232,119 @@ export async function resolveLiveServiceAmount(
   return match ? Number(match.amount) : null;
 }
 
-export async function recordConfirmedBooking(input: {
+export type ConfirmedBookingInput = {
   customOrderId: string;
   amount: number;
   email?: string | null;
   paidAt?: string | null;
   transactionId?: string | null;
-}) {
+  customerName?: string | null;
+  phone?: string | null;
+  service?: string | null;
+  destination?: string | null;
+  date?: string | null;
+  description?: string | null;
+  sessionId?: string | null;
+};
+
+function buildSuccessRow(input: ConfirmedBookingInput, paidAt: string) {
+  const descriptionParts = [
+    input.sessionId ? `[muvmonie:${input.sessionId}]` : "",
+    input.description || "",
+    input.transactionId ? `MuvMonie ${input.transactionId}` : "",
+  ]
+    .map((part) => String(part || "").trim())
+    .filter(Boolean);
+
+  return {
+    reference: input.customOrderId,
+    amount: input.amount,
+    currency: "NGN",
+    email: input.email || "",
+    phone: input.phone || "",
+    customer_name: input.customerName || "",
+    service: input.service || "",
+    destination: input.destination || "",
+    date: input.date || "",
+    description: descriptionParts.join(" ") || "MuvMonie payment",
+    status: "success",
+    paid_at: paidAt,
+  };
+}
+
+/**
+ * Insert/update a Safetafi transaction only after MuvMonie has confirmed payment.
+ * Idempotent on `reference` so webhook + return-page can both call it safely.
+ */
+export async function recordConfirmedBooking(input: ConfirmedBookingInput) {
+  const paidAt = input.paidAt || new Date().toISOString();
+  const row = buildSuccessRow(input, paidAt);
+
   if (!hasSupabaseConfig()) {
     const existing = getLocalBooking(input.customOrderId);
     if (existing?.status === "success") {
-      return { alreadyRecorded: true, booking: existing };
-    }
-    const paidAt = input.paidAt || new Date().toISOString();
-    if (existing) {
       const booking = updateLocalBooking(input.customOrderId, {
-        status: "success",
-        paid_at: paidAt,
-        email: input.email || existing.email,
+        ...row,
+        email: row.email || existing.email,
+        phone: row.phone || existing.phone,
+        customer_name: row.customer_name || existing.customer_name,
+        service: row.service || existing.service,
+        destination: row.destination || existing.destination,
+        date: row.date || existing.date,
+        description: row.description || existing.description,
+        amount: existing.amount || row.amount,
+        paid_at: existing.paid_at || paidAt,
       });
-      return { alreadyRecorded: false, booking };
+      return { alreadyRecorded: true, booking };
     }
-    const booking = saveLocalBooking({
-      reference: input.customOrderId,
-      amount: input.amount,
-      currency: "NGN",
-      email: input.email || "",
-      phone: "",
-      customer_name: "",
-      service: "",
-      destination: "",
-      date: "",
-      description: input.transactionId ? `MuvMonie ${input.transactionId}` : "MuvMonie payment",
-      status: "success",
-      paid_at: paidAt,
-    });
+    const booking = saveLocalBooking(row);
     return { alreadyRecorded: false, booking };
   }
 
   const supabase = getSupabase();
   const { data: existing } = await supabase
     .from("transactions")
-    .select("reference, status, email, amount")
+    .select("*")
     .eq("reference", input.customOrderId)
     .maybeSingle();
 
   if (existing?.status === "success") {
-    return { alreadyRecorded: true, booking: existing };
-  }
-
-  const paidAt = input.paidAt || new Date().toISOString();
-  if (existing) {
-    const { error } = await supabase
-      .from("transactions")
-      .update({
-        status: "success",
-        paid_at: paidAt,
-        amount: existing.amount || input.amount,
-        email: input.email || existing.email,
-      })
-      .eq("reference", input.customOrderId);
-    if (error) throw new Error(error.message);
-    return { alreadyRecorded: false, booking: existing };
-  }
-
-  const { error } = await supabase.from("transactions").insert([
-    {
-      reference: input.customOrderId,
-      amount: input.amount,
-      currency: "NGN",
-      email: input.email || "",
-      phone: "",
-      customer_name: "",
-      service: "",
-      destination: "",
-      date: "",
-      description: input.transactionId ? `MuvMonie ${input.transactionId}` : "MuvMonie payment",
+    // Enrich a sparse webhook row with full customer details from the return page.
+    const patch = {
+      email: row.email || existing.email,
+      phone: row.phone || existing.phone,
+      customer_name: row.customer_name || existing.customer_name,
+      service: row.service || existing.service,
+      destination: row.destination || existing.destination,
+      date: row.date || existing.date,
+      description: row.description || existing.description,
+      amount: existing.amount || row.amount,
+      paid_at: existing.paid_at || paidAt,
       status: "success",
-      paid_at: paidAt,
-    },
-  ]);
+    };
+    const { data, error } = await supabase
+      .from("transactions")
+      .update(patch)
+      .eq("reference", input.customOrderId)
+      .select("*")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return { alreadyRecorded: true, booking: data || { ...existing, ...patch } };
+  }
+
+  if (existing) {
+    // Replace any legacy pending row with the paid booking.
+    const { data, error } = await supabase
+      .from("transactions")
+      .update(row)
+      .eq("reference", input.customOrderId)
+      .select("*")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return { alreadyRecorded: false, booking: data };
+  }
+
+  const { data, error } = await supabase.from("transactions").insert([row]).select("*").maybeSingle();
   if (error) throw new Error(error.message);
-  return { alreadyRecorded: false, booking: null };
+  return { alreadyRecorded: false, booking: data };
 }

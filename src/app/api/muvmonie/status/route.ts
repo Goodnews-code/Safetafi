@@ -4,80 +4,119 @@ import { getSupabase } from "@/lib/supabase";
 import { getLocalBooking, hasSupabaseConfig } from "@/lib/localBookings";
 import {
   getMuvmonieCheckoutStatus,
-  parseSessionId,
   recordConfirmedBooking,
+  type MuvmonieBooking,
 } from "@/lib/muvmonie";
+
+type StatusBody = {
+  order?: string;
+  sessionId?: string;
+  booking?: Partial<MuvmonieBooking>;
+};
+
+async function loadExistingBooking(customOrderId: string) {
+  if (!hasSupabaseConfig()) {
+    return getLocalBooking(customOrderId);
+  }
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("*")
+    .eq("reference", customOrderId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+async function resolveStatus(input: {
+  customOrderId: string;
+  sessionId?: string;
+  booking?: Partial<MuvmonieBooking>;
+}) {
+  const { customOrderId, sessionId, booking } = input;
+  const existing = await loadExistingBooking(customOrderId);
+
+  if (existing?.status === "success") {
+    return {
+      status: true as const,
+      paymentStatus: "confirmed" as const,
+      booking: existing,
+    };
+  }
+
+  if (!sessionId) {
+    return {
+      status: true as const,
+      paymentStatus: "pending" as const,
+      booking: null,
+    };
+  }
+
+  const checkout = await getMuvmonieCheckoutStatus(sessionId);
+  if (checkout.status === "confirmed") {
+    const amount = Number(booking?.amount || checkout.amount || 0);
+    const recorded = await recordConfirmedBooking({
+      customOrderId,
+      amount,
+      email: booking?.email || checkout.customerEmail,
+      paidAt: new Date().toISOString(),
+      customerName: booking?.name,
+      phone: booking?.phone,
+      service: booking?.service,
+      destination: booking?.destination,
+      date: booking?.date,
+      description: booking?.description,
+      sessionId,
+    });
+    revalidatePath("/admin/dashboard");
+    return {
+      status: true as const,
+      paymentStatus: "confirmed" as const,
+      booking: recorded.booking || existing,
+    };
+  }
+
+  return {
+    status: true as const,
+    paymentStatus: (checkout.status || "pending") as string,
+    booking: null,
+  };
+}
 
 export async function GET(req: NextRequest) {
   try {
     const customOrderId = req.nextUrl.searchParams.get("order") || "";
+    const sessionId = req.nextUrl.searchParams.get("sessionId") || "";
     if (!customOrderId) {
       return NextResponse.json({ status: false, message: "Order reference is required." }, { status: 400 });
     }
 
-    let booking: {
-      status?: string;
-      description?: string;
-      amount?: number;
-      email?: string;
-    } | null = null;
-    if (!hasSupabaseConfig()) {
-      booking = getLocalBooking(customOrderId);
-    } else {
-      const supabase = getSupabase();
-      const { data, error } = await supabase
-        .from("transactions")
-        .select("*")
-        .eq("reference", customOrderId)
-        .maybeSingle();
+    const result = await resolveStatus({ customOrderId, sessionId: sessionId || undefined });
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error("MuvMonie status error:", error);
+    return NextResponse.json(
+      { status: false, message: error instanceof Error ? error.message : "Could not check payment status." },
+      { status: 500 },
+    );
+  }
+}
 
-      if (error) {
-        return NextResponse.json({ status: false, message: error.message }, { status: 500 });
-      }
-      booking = data;
-    }
-    if (!booking) {
-      return NextResponse.json({ status: false, message: "Booking not found." }, { status: 404 });
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json().catch(() => ({}))) as StatusBody;
+    const customOrderId = String(body.order || "").trim();
+    const sessionId = String(body.sessionId || "").trim();
+    if (!customOrderId) {
+      return NextResponse.json({ status: false, message: "Order reference is required." }, { status: 400 });
     }
 
-    if (booking.status === "success") {
-      return NextResponse.json({
-        status: true,
-        paymentStatus: "confirmed",
-        booking,
-      });
-    }
-
-    const sessionId = parseSessionId(booking.description);
-    if (!sessionId) {
-      return NextResponse.json({
-        status: true,
-        paymentStatus: booking.status || "pending",
-        booking,
-      });
-    }
-
-    const checkout = await getMuvmonieCheckoutStatus(sessionId);
-    if (checkout.status === "confirmed") {
-      const recorded = await recordConfirmedBooking({
-        customOrderId,
-        amount: Number(booking.amount),
-        email: checkout.customerEmail || booking.email,
-        paidAt: new Date().toISOString(),
-      });
-      revalidatePath("/admin/dashboard");
-      return NextResponse.json({
-        status: true,
-        paymentStatus: "confirmed",
-        booking: recorded.booking || { ...booking, status: "success" },
-      });
-    }
-
-    return NextResponse.json({
-      status: true,
-      paymentStatus: checkout.status || "pending",
-      booking,
+    const result = await resolveStatus({
+      customOrderId,
+      sessionId: sessionId || undefined,
+      booking: body.booking,
     });
+    return NextResponse.json(result);
   } catch (error) {
     console.error("MuvMonie status error:", error);
     return NextResponse.json(
