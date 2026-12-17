@@ -3,6 +3,7 @@ import {
   createMuvmonieCheckout,
   muvmonieConfigured,
   resolveLiveServiceAmount,
+  saveCheckoutDraft,
   siteOrigin,
   type MuvmonieBooking,
 } from "@/lib/muvmonie";
@@ -55,8 +56,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Do not write to transactions here. Unpaid attempts must not appear on the
-    // admin dashboard. The paid booking is inserted only after MuvMonie confirms.
+    // Keep customer details in an off-ledger draft only. The admin transactions
+    // table is written after MuvMonie confirms payment.
     const customOrderId = `SFTF_MUV_${Date.now()}`;
     const redirectUrl = `${siteOrigin(req)}/pay/return?order=${encodeURIComponent(customOrderId)}`;
     const session = await createMuvmonieCheckout({
@@ -64,6 +65,19 @@ export async function POST(req: NextRequest) {
       customOrderId,
       customerEmail: booking.email,
       redirectUrl,
+    });
+
+    await saveCheckoutDraft(customOrderId, {
+      sessionId: session.sessionId || "",
+      name: booking.name,
+      email: booking.email,
+      phone: booking.phone,
+      service: booking.service,
+      destination: booking.destination,
+      date: booking.date,
+      description: booking.description,
+      amount: liveAmount,
+      tripDirection: booking.tripDirection,
     });
 
     return NextResponse.json({

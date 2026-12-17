@@ -247,6 +247,122 @@ export type ConfirmedBookingInput = {
   sessionId?: string | null;
 };
 
+export type CheckoutDraft = {
+  sessionId: string;
+  name: string;
+  email: string;
+  phone: string;
+  service: string;
+  destination: string;
+  date: string;
+  description: string;
+  amount: number;
+  tripDirection?: "to_campus" | "from_campus";
+};
+
+function draftSettingsKey(customOrderId: string) {
+  return `muvmonie_draft:${customOrderId}`;
+}
+
+/** Store booking details off the ledger until payment succeeds. */
+export async function saveCheckoutDraft(customOrderId: string, draft: CheckoutDraft) {
+  if (!hasSupabaseConfig()) {
+    // Local/dev fallback: keep draft beside local bookings file.
+    saveLocalBooking({
+      reference: `draft:${customOrderId}`,
+      amount: draft.amount,
+      currency: "NGN",
+      email: draft.email,
+      phone: draft.phone,
+      customer_name: draft.name,
+      service: draft.service,
+      destination: draft.destination,
+      date: draft.date,
+      description: JSON.stringify({ ...draft, sessionId: draft.sessionId }),
+      status: "draft",
+      paid_at: null,
+    });
+    return;
+  }
+
+  const supabase = getSupabase();
+  const { error } = await supabase.from("app_settings").upsert(
+    [{ key: draftSettingsKey(customOrderId), value: JSON.stringify(draft) }],
+    { onConflict: "key" },
+  );
+  if (error) throw new Error(error.message);
+}
+
+export async function loadCheckoutDraft(customOrderId: string): Promise<CheckoutDraft | null> {
+  if (!hasSupabaseConfig()) {
+    const row = getLocalBooking(`draft:${customOrderId}`);
+    if (!row || row.status !== "draft") return null;
+    try {
+      return JSON.parse(row.description) as CheckoutDraft;
+    } catch {
+      return {
+        sessionId: "",
+        name: row.customer_name,
+        email: row.email,
+        phone: row.phone,
+        service: row.service,
+        destination: row.destination,
+        date: row.date,
+        description: "",
+        amount: row.amount,
+      };
+    }
+  }
+
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("app_settings")
+    .select("value")
+    .eq("key", draftSettingsKey(customOrderId))
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data?.value) return null;
+  try {
+    return JSON.parse(data.value) as CheckoutDraft;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearCheckoutDraft(customOrderId: string) {
+  if (!hasSupabaseConfig()) {
+    updateLocalBooking(`draft:${customOrderId}`, { status: "cleared" });
+    return;
+  }
+  const supabase = getSupabase();
+  await supabase.from("app_settings").delete().eq("key", draftSettingsKey(customOrderId));
+}
+
+export function draftToConfirmedInput(
+  customOrderId: string,
+  draft: CheckoutDraft | null | undefined,
+  extras?: Partial<ConfirmedBookingInput>,
+): ConfirmedBookingInput | null {
+  const name = extras?.customerName || draft?.name || "";
+  const amount = Number(extras?.amount || draft?.amount || 0);
+  if (!customOrderId || !amount) return null;
+
+  return {
+    customOrderId,
+    amount,
+    email: extras?.email || draft?.email || null,
+    paidAt: extras?.paidAt || null,
+    transactionId: extras?.transactionId || null,
+    customerName: name || null,
+    phone: extras?.phone || draft?.phone || null,
+    service: extras?.service || draft?.service || null,
+    destination: extras?.destination || draft?.destination || null,
+    date: extras?.date || draft?.date || null,
+    description: extras?.description || draft?.description || null,
+    sessionId: extras?.sessionId || draft?.sessionId || null,
+  };
+}
+
 function buildSuccessRow(input: ConfirmedBookingInput, paidAt: string) {
   const descriptionParts = [
     input.sessionId ? `[muvmonie:${input.sessionId}]` : "",
@@ -309,7 +425,8 @@ export async function recordConfirmedBooking(input: ConfirmedBookingInput) {
     .maybeSingle();
 
   if (existing?.status === "success") {
-    // Enrich a sparse webhook row with full customer details from the return page.
+    // Enrich a sparse webhook row with full customer details from the return page/draft.
+    // Prefer the fuller booking amount/details when the first write was anonymous.
     const patch = {
       email: row.email || existing.email,
       phone: row.phone || existing.phone,
@@ -318,7 +435,7 @@ export async function recordConfirmedBooking(input: ConfirmedBookingInput) {
       destination: row.destination || existing.destination,
       date: row.date || existing.date,
       description: row.description || existing.description,
-      amount: existing.amount || row.amount,
+      amount: row.customer_name || row.service ? (row.amount || existing.amount) : (existing.amount || row.amount),
       paid_at: existing.paid_at || paidAt,
       status: "success",
     };

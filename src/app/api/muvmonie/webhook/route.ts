@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { recordConfirmedBooking, verifyMuvmonieSignature } from "@/lib/muvmonie";
+import {
+  clearCheckoutDraft,
+  draftToConfirmedInput,
+  loadCheckoutDraft,
+  recordConfirmedBooking,
+  verifyMuvmonieSignature,
+} from "@/lib/muvmonie";
 
 export async function POST(req: NextRequest) {
   try {
@@ -23,21 +29,34 @@ export async function POST(req: NextRequest) {
       amount?: number;
       orderAmount?: number;
       matchedAt?: string;
+      customerEmail?: string | null;
     };
 
     if (event.result !== "verified" || !event.customOrderId) {
       return NextResponse.json({ status: true, message: "Ignored" });
     }
 
-    // Write to transactions only on verified payment — never for unpaid checkouts.
-    const amount = Number(event.orderAmount || event.amount || 0);
-    await recordConfirmedBooking({
-      customOrderId: event.customOrderId,
-      amount,
+    const draft = await loadCheckoutDraft(event.customOrderId);
+    const confirmed = draftToConfirmedInput(event.customOrderId, draft, {
+      amount: Number(event.orderAmount || draft?.amount || event.amount || 0),
+      email: draft?.email || event.customerEmail || null,
       paidAt: event.matchedAt || new Date().toISOString(),
       transactionId: event.transactionId,
+      sessionId: draft?.sessionId || null,
     });
 
+    // Never write an anonymous ledger row. If the draft is missing, wait for the
+    // return-page confirm path which still has the booking in sessionStorage.
+    if (!confirmed?.customerName || !confirmed.service) {
+      console.warn(
+        "MuvMonie webhook verified but checkout draft is incomplete; deferring ledger write:",
+        event.customOrderId,
+      );
+      return NextResponse.json({ status: true, message: "Deferred until booking details are available" });
+    }
+
+    await recordConfirmedBooking(confirmed);
+    await clearCheckoutDraft(event.customOrderId);
     revalidatePath("/admin/dashboard");
     return NextResponse.json({ status: true });
   } catch (error) {

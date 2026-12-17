@@ -3,7 +3,10 @@ import { revalidatePath } from "next/cache";
 import { getSupabase } from "@/lib/supabase";
 import { getLocalBooking, hasSupabaseConfig } from "@/lib/localBookings";
 import {
+  clearCheckoutDraft,
+  draftToConfirmedInput,
   getMuvmonieCheckoutStatus,
+  loadCheckoutDraft,
   recordConfirmedBooking,
   type MuvmonieBooking,
 } from "@/lib/muvmonie";
@@ -28,15 +31,44 @@ async function loadExistingBooking(customOrderId: string) {
   return data;
 }
 
+function isSparseSuccess(booking: { customer_name?: string | null; service?: string | null; phone?: string | null } | null) {
+  if (!booking) return false;
+  return !booking.customer_name || !booking.service || !booking.phone;
+}
+
 async function resolveStatus(input: {
   customOrderId: string;
   sessionId?: string;
   booking?: Partial<MuvmonieBooking>;
 }) {
-  const { customOrderId, sessionId, booking } = input;
+  const { customOrderId, booking } = input;
+  const draft = await loadCheckoutDraft(customOrderId);
+  const sessionId = input.sessionId || draft?.sessionId || "";
   const existing = await loadExistingBooking(customOrderId);
 
+  const merged = draftToConfirmedInput(customOrderId, draft, {
+    amount: Number(booking?.amount || draft?.amount || existing?.amount || 0),
+    email: booking?.email || draft?.email || existing?.email || null,
+    customerName: booking?.name || draft?.name || existing?.customer_name || null,
+    phone: booking?.phone || draft?.phone || existing?.phone || null,
+    service: booking?.service || draft?.service || existing?.service || null,
+    destination: booking?.destination || draft?.destination || existing?.destination || null,
+    date: booking?.date || draft?.date || existing?.date || null,
+    description: booking?.description || draft?.description || null,
+    sessionId: sessionId || null,
+  });
+
   if (existing?.status === "success") {
+    if (isSparseSuccess(existing) && merged?.customerName && merged.service) {
+      const recorded = await recordConfirmedBooking(merged);
+      await clearCheckoutDraft(customOrderId);
+      revalidatePath("/admin/dashboard");
+      return {
+        status: true as const,
+        paymentStatus: "confirmed" as const,
+        booking: recorded.booking || existing,
+      };
+    }
     return {
       status: true as const,
       paymentStatus: "confirmed" as const,
@@ -54,20 +86,30 @@ async function resolveStatus(input: {
 
   const checkout = await getMuvmonieCheckoutStatus(sessionId);
   if (checkout.status === "confirmed") {
-    const amount = Number(booking?.amount || checkout.amount || 0);
-    const recorded = await recordConfirmedBooking({
-      customOrderId,
-      amount,
-      email: booking?.email || checkout.customerEmail,
-      paidAt: new Date().toISOString(),
-      customerName: booking?.name,
-      phone: booking?.phone,
-      service: booking?.service,
-      destination: booking?.destination,
-      date: booking?.date,
-      description: booking?.description,
+    const confirmed = draftToConfirmedInput(customOrderId, draft, {
+      amount: Number(booking?.amount || draft?.amount || checkout.amount || 0),
+      email: booking?.email || draft?.email || checkout.customerEmail || null,
+      customerName: booking?.name || draft?.name || null,
+      phone: booking?.phone || draft?.phone || null,
+      service: booking?.service || draft?.service || null,
+      destination: booking?.destination || draft?.destination || null,
+      date: booking?.date || draft?.date || null,
+      description: booking?.description || draft?.description || null,
       sessionId,
+      paidAt: new Date().toISOString(),
     });
+
+    if (!confirmed?.customerName || !confirmed.service) {
+      return {
+        status: true as const,
+        paymentStatus: "confirmed" as const,
+        booking: null,
+        message: "Payment confirmed, but booking details are missing. Refresh this page from the original checkout tab.",
+      };
+    }
+
+    const recorded = await recordConfirmedBooking(confirmed);
+    await clearCheckoutDraft(customOrderId);
     revalidatePath("/admin/dashboard");
     return {
       status: true as const,
