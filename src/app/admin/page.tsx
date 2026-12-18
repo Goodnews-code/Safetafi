@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { getSupabase } from "@/lib/supabase";
 import LoginSubmitButton from "./LoginSubmitButton";
 
@@ -145,10 +146,10 @@ export default async function AdminLogin(props: { searchParams?: Promise<{ error
 
         {/* Back Link */}
         <div className="mt-8 text-center text-slate-400 text-sm">
-           <a href="/" className="font-bold hover:text-[#100287] transition-all flex items-center justify-center gap-2 group">
+           <Link href="/" className="font-bold hover:text-[#100287] transition-all flex items-center justify-center gap-2 group">
               <span className="material-symbols-outlined text-lg group-hover:-translate-x-1 transition-transform">west</span>
               Return to Public Portal
-           </a>
+           </Link>
         </div>
       </div>
     </div>

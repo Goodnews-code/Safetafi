@@ -16,6 +16,8 @@ export interface MonnifyAuthResponse {
     };
 }
 
+export type MonnifyTransaction = MonnifyTransactionResponse["responseBody"];
+
 export interface MonnifyTransactionResponse {
     requestSuccessful: boolean;
     responseMessage: string;
@@ -30,7 +32,7 @@ export interface MonnifyTransactionResponse {
         customerName: string;
         customerEmail: string;
         paymentDate: string;
-        metaData?: any;
+        metaData?: Record<string, string>;
     };
 }
 
@@ -99,7 +101,7 @@ export async function verifyMonnifyTransaction(transactionReference: string): Pr
 /**
  * Search/List transactions from Monnify
  */
-export async function searchMonnifyTransactions(size: number = 50): Promise<any[]> {
+export async function searchMonnifyTransactions(size: number = 50): Promise<MonnifyTransaction[]> {
     const accessToken = await getMonnifyAccessToken();
     if (!accessToken) return [];
 

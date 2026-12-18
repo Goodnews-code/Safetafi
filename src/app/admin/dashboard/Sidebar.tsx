@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { usePathname } from "next/navigation";
+import Link from "next/link";
 
 interface SidebarProps {
-  handleLogout: any;
+  handleLogout: () => void | Promise<void>;
 }
 
 export default function Sidebar({ handleLogout }: SidebarProps) {
@@ -27,7 +28,7 @@ export default function Sidebar({ handleLogout }: SidebarProps) {
   return (
     <>
       {/* Burger Menu Button (Mobile Only) */}
-      <button 
+      <button
         onClick={() => setIsOpen(!isOpen)}
         className="md:hidden fixed top-6 right-6 z-50 w-12 h-12 bg-[#001B44] text-white rounded-full shadow-xl flex items-center justify-center active:scale-95 transition-transform"
       >
@@ -38,7 +39,7 @@ export default function Sidebar({ handleLogout }: SidebarProps) {
 
       {/* Overlay (Mobile Only) */}
       {isOpen && (
-        <div 
+        <div
           onClick={() => setIsOpen(false)}
           className="md:hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-30 animate-in fade-in transition-all"
         />
@@ -71,11 +72,10 @@ export default function Sidebar({ handleLogout }: SidebarProps) {
                 key={link.href}
                 href={link.href}
                 onClick={() => setIsOpen(false)}
-                className={`flex items-center gap-3 p-4 rounded-xl font-bold transition-all group border-l-4 ${
-                  isActive
+                className={`flex items-center gap-3 p-4 rounded-xl font-bold transition-all group border-l-4 ${isActive
                     ? "bg-[#0047BB]/30 text-white border-blue-400"
                     : "text-slate-400 hover:text-white hover:bg-white/5 border-transparent"
-                }`}
+                  }`}
               >
                 <span className={`material-symbols-outlined text-xl group-hover:scale-110 transition-transform ${isActive ? "text-blue-300" : ""}`}>
                   {link.icon}
@@ -89,13 +89,13 @@ export default function Sidebar({ handleLogout }: SidebarProps) {
           })}
 
           <div className="pt-2 mt-2 border-t border-white/10">
-            <a
+            <Link
               href="/"
               className="flex items-center gap-3 p-4 rounded-xl text-slate-500 hover:text-white hover:bg-white/5 transition-all group border-l-4 border-transparent"
             >
               <span className="material-symbols-outlined text-xl group-hover:scale-110 transition-transform">open_in_new</span>
               <span>View Site</span>
-            </a>
+            </Link>
           </div>
         </nav>
 

@@ -86,32 +86,6 @@ export default async function AdminDashboard() {
   const allTxForStats = statsRes.data || [];
   const transactions = recentRes.data || [];
 
-  // 2. Simple Statistics Calculations
-  const totalTransactions = allTxForStats.length;
-  const successfulOnes = allTxForStats.filter((t: any) => t.status === "success" || t.status === "test_success");
-  const totalRevenue = successfulOnes.reduce((acc: number, t: any) => acc + (t.amount || 0), 0);
-  const successCount = successfulOnes.length;
-
-  // 3. Formatter for currency
-  const formatNaira = (amt: number) =>
-    new Intl.NumberFormat("en-NG", {
-      style: "currency",
-      currency: "NGN",
-      minimumFractionDigits: 0,
-    }).format(amt);
-
-  // 4. Formatter for dates
-  const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return "N/A";
-    return new Date(dateStr).toLocaleDateString("en-NG", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
   return (
     <div className="min-h-screen bg-[#F4F7FA] flex font-sans overflow-x-hidden">
       {/* Sidebar (Client Component for Toggle) */}

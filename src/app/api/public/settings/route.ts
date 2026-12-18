@@ -51,18 +51,21 @@ export async function GET() {
 
   // Parse the stored pricing and filter out any location the admin has disabled
   // Ensure amount is always a number (input fields return strings)
-  const rawPricing = settings.service_pricing ? JSON.parse(settings.service_pricing) : defaultPricing;
+  type SettingOption = { enabled?: boolean; amount?: number | string; [key: string]: unknown };
+  type PickupOption = { enabled?: boolean; [key: string]: unknown };
+
+  const rawPricing: SettingOption[] = settings.service_pricing ? JSON.parse(settings.service_pricing) : defaultPricing;
   const activePricing = rawPricing
-    .filter((p: any) => p.enabled !== false)
-    .map((p: any) => ({ ...p, amount: Number(p.amount) }));
+    .filter((p) => p.enabled !== false)
+    .map((p) => ({ ...p, amount: Number(p.amount) }));
 
-  const rawReturnPickup = settings.return_pickup_points ? JSON.parse(settings.return_pickup_points) : defaultReturnPickupPoints;
-  const activeReturnPickup = rawReturnPickup.filter((p: any) => p.enabled !== false);
+  const rawReturnPickup: PickupOption[] = settings.return_pickup_points ? JSON.parse(settings.return_pickup_points) : defaultReturnPickupPoints;
+  const activeReturnPickup = rawReturnPickup.filter((p) => p.enabled !== false);
 
-  const rawReturnPricing = settings.return_pricing ? JSON.parse(settings.return_pricing) : defaultReturnPricing;
+  const rawReturnPricing: SettingOption[] = settings.return_pricing ? JSON.parse(settings.return_pricing) : defaultReturnPricing;
   const activeReturnPricing = rawReturnPricing
-    .filter((p: any) => p.enabled !== false)
-    .map((p: any) => ({ ...p, amount: Number(p.amount) }));
+    .filter((p) => p.enabled !== false)
+    .map((p) => ({ ...p, amount: Number(p.amount) }));
 
   return NextResponse.json(
     {

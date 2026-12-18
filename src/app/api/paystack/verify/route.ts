@@ -48,8 +48,8 @@ export async function POST(req: NextRequest) {
     const transaction = data.data;
 
     // 1. Map metadata fields
-    const metadataFields = transaction.metadata?.custom_fields || [];
-    const getMetaValue = (key: string) => metadataFields.find((f: any) => f.variable_name === key)?.value || "";
+    const metadataFields: { variable_name?: string; value?: string }[] = transaction.metadata?.custom_fields || [];
+    const getMetaValue = (key: string) => metadataFields.find((f) => f.variable_name === key)?.value || "";
     
     const dbTransaction = {
       reference: transaction.reference,

@@ -1,9 +1,31 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { revalidatePath } from "next/cache";
-import { searchMonnifyTransactions } from "@/lib/monnify";
+import { searchMonnifyTransactions, type MonnifyTransaction } from "@/lib/monnify";
 
-export async function POST(req: NextRequest) {
+interface PaystackCustomField {
+  variable_name?: string;
+  value?: string;
+}
+
+interface PaystackTransaction {
+  reference: string;
+  amount: number;
+  currency: string;
+  status: string;
+  paid_at?: string;
+  customer?: {
+    email?: string;
+    phone?: string;
+    first_name?: string;
+    last_name?: string;
+  };
+  metadata?: {
+    custom_fields?: PaystackCustomField[];
+  };
+}
+
+export async function POST() {
   try {
     const secretKey = process.env.PAYSTACK_SECRET_KEY;
     if (!secretKey) {
@@ -22,11 +44,11 @@ export async function POST(req: NextRequest) {
     );
 
     const paystackData = await paystackRes.json();
-    const paystackTransactions = (paystackData.data || [])
-      .filter((t: any) => t.status === "success")
-      .map((transaction: any) => {
+    const paystackTransactions = ((paystackData.data || []) as PaystackTransaction[])
+      .filter((t) => t.status === "success")
+      .map((transaction) => {
         const metadataFields = transaction.metadata?.custom_fields || [];
-        const getMetaValue = (key: string) => metadataFields.find((f: any) => f.variable_name === key)?.value || "";
+        const getMetaValue = (key: string) => metadataFields.find((f) => f.variable_name === key)?.value || "";
 
         return {
           reference: transaction.reference,
@@ -47,8 +69,8 @@ export async function POST(req: NextRequest) {
     // 2. Fetch from Monnify (New Provider Sync)
     const monnifyRaw = await searchMonnifyTransactions(100);
     const monnifyTransactions = monnifyRaw
-      .filter((t: any) => t.paymentStatus === "PAID")
-      .map((t: any) => {
+      .filter((t: MonnifyTransaction) => t.paymentStatus === "PAID")
+      .map((t: MonnifyTransaction) => {
         const metadata = t.metaData || {};
         return {
           reference: t.transactionReference,

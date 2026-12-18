@@ -59,7 +59,7 @@ export default function PricingControl() {
                 if (data.service_pricing) {
                     // Backfill enabled=true for any legacy entries missing it
                     setPricing(
-                        data.service_pricing.map((p: any) => ({
+                        data.service_pricing.map((p: ServiceOption) => ({
                             ...p,
                             enabled: p.enabled !== false,
                         }))
@@ -70,7 +70,7 @@ export default function PricingControl() {
                 }
                 if (data.return_pickup_points) {
                     setReturnPickup(
-                        data.return_pickup_points.map((p: any) => ({
+                        data.return_pickup_points.map((p: PickupPoint) => ({
                             ...p,
                             enabled: p.enabled !== false,
                         }))
@@ -78,7 +78,7 @@ export default function PricingControl() {
                 }
                 if (data.return_pricing) {
                     setReturnPricing(
-                        data.return_pricing.map((p: any) => ({
+                        data.return_pricing.map((p: ServiceOption) => ({
                             ...p,
                             enabled: p.enabled !== false,
                         }))

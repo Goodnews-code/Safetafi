@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 export default function MuvmonieReturnPage() {
   const [message, setMessage] = useState("Waiting for your MuvMonie payment...");
@@ -9,83 +10,92 @@ export default function MuvmonieReturnPage() {
   const [orderId, setOrderId] = useState("");
 
   useEffect(() => {
-    const order = new URLSearchParams(window.location.search).get("order") || "";
-    setOrderId(order);
-    if (!order) {
-      setOk(false);
-      setMessage("Missing booking reference.");
-      return;
-    }
-
-    const storedCheckoutUrl = sessionStorage.getItem(`muvmonie.checkoutUrl.${order}`) || "";
-    const sessionId = sessionStorage.getItem(`muvmonie.sessionId.${order}`) || "";
-    let booking: Record<string, unknown> | undefined;
-    try {
-      booking = JSON.parse(sessionStorage.getItem(`muvmonie.booking.${order}`) || "null") || undefined;
-    } catch {
-      booking = undefined;
-    }
-    setCheckoutUrl(storedCheckoutUrl);
-
     let active = true;
     let attempts = 0;
     const maxAttempts = 200;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
-    function clearStored() {
-      sessionStorage.removeItem(`muvmonie.checkoutUrl.${order}`);
-      sessionStorage.removeItem(`muvmonie.sessionId.${order}`);
-      sessionStorage.removeItem(`muvmonie.booking.${order}`);
-    }
+    async function start() {
+      await Promise.resolve();
+      if (!active) return;
 
-    async function check() {
-      attempts += 1;
-      try {
-        const res = await fetch("/api/muvmonie/status", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order, sessionId, booking }),
-        });
-        const data = await res.json();
-        if (!active) return;
-
-        if (data.status && data.paymentStatus === "confirmed") {
-          setOk(true);
-          setMessage("Payment confirmed. Your Safetafi booking is now recorded.");
-          clearStored();
-          return;
-        }
-
-        if (data.paymentStatus === "expired") {
-          setOk(false);
-          setMessage("This payment session expired. Please start the booking again.");
-          clearStored();
-          return;
-        }
-
-        setOk(null);
-        setMessage("Complete the transfer on the MuvMonie checkout tab. This page will confirm automatically.");
-
-        if (attempts < maxAttempts) {
-          setTimeout(check, 3000);
-          return;
-        }
-
+      const order = new URLSearchParams(window.location.search).get("order") || "";
+      setOrderId(order);
+      if (!order) {
         setOk(false);
-        setMessage("Payment is not confirmed yet. Keep this page open, or contact support with your booking reference.");
-      } catch {
-        if (!active) return;
-        if (attempts < maxAttempts) {
-          setTimeout(check, 3000);
-          return;
-        }
-        setOk(false);
-        setMessage("Could not confirm the payment. Please try again.");
+        setMessage("Missing booking reference.");
+        return;
       }
+
+      const storedCheckoutUrl = sessionStorage.getItem(`muvmonie.checkoutUrl.${order}`) || "";
+      const sessionId = sessionStorage.getItem(`muvmonie.sessionId.${order}`) || "";
+      let booking: Record<string, unknown> | undefined;
+      try {
+        booking = JSON.parse(sessionStorage.getItem(`muvmonie.booking.${order}`) || "null") || undefined;
+      } catch {
+        booking = undefined;
+      }
+      setCheckoutUrl(storedCheckoutUrl);
+
+      function clearStored() {
+        sessionStorage.removeItem(`muvmonie.checkoutUrl.${order}`);
+        sessionStorage.removeItem(`muvmonie.sessionId.${order}`);
+        sessionStorage.removeItem(`muvmonie.booking.${order}`);
+      }
+
+      async function check() {
+        attempts += 1;
+        try {
+          const res = await fetch("/api/muvmonie/status", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ order, sessionId, booking }),
+          });
+          const data = await res.json();
+          if (!active) return;
+
+          if (data.status && data.paymentStatus === "confirmed") {
+            setOk(true);
+            setMessage("Payment confirmed. Your Safetafi booking is now recorded.");
+            clearStored();
+            return;
+          }
+
+          if (data.paymentStatus === "expired") {
+            setOk(false);
+            setMessage("This payment session expired. Please start the booking again.");
+            clearStored();
+            return;
+          }
+
+          setOk(null);
+          setMessage("Complete the transfer on the MuvMonie checkout tab. This page will confirm automatically.");
+
+          if (attempts < maxAttempts) {
+            timeoutId = setTimeout(check, 3000);
+            return;
+          }
+
+          setOk(false);
+          setMessage("Payment is not confirmed yet. Keep this page open, or contact support with your booking reference.");
+        } catch {
+          if (!active) return;
+          if (attempts < maxAttempts) {
+            timeoutId = setTimeout(check, 3000);
+            return;
+          }
+          setOk(false);
+          setMessage("Could not confirm the payment. Please try again.");
+        }
+      }
+
+      await check();
     }
 
-    check();
+    start();
     return () => {
       active = false;
+      if (timeoutId) clearTimeout(timeoutId);
     };
   }, []);
 
@@ -110,12 +120,12 @@ export default function MuvmonieReturnPage() {
             Open MuvMonie Checkout
           </a>
         ) : null}
-        <a
+        <Link
           href="/"
           className="inline-flex items-center justify-center w-full bg-slate-100 text-slate-700 py-4 rounded-2xl font-black"
         >
           Back to Safetafi
-        </a>
+        </Link>
       </div>
     </main>
   );

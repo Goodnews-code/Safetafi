@@ -4,9 +4,31 @@ import { useState, useEffect, useRef } from "react";
 import { usePaystackPayment } from "react-paystack";
 import Script from "next/script";
 
+interface MonnifyCompleteResponse {
+  status: string;
+  transactionReference: string;
+  message?: string;
+}
+
+interface MonnifyInitOptions {
+  amount: number;
+  currency: string;
+  reference: string;
+  customerFullName: string;
+  customerEmail: string;
+  apiKey?: string;
+  contractCode?: string;
+  paymentDescription: string;
+  metadata: Record<string, string>;
+  onComplete: (response: MonnifyCompleteResponse) => void;
+  onClose: () => void;
+}
+
 declare global {
   interface Window {
-    MonnifySDK: any;
+    MonnifySDK?: {
+      initialize: (options: MonnifyInitOptions) => void;
+    };
   }
 }
 
@@ -63,7 +85,6 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
   const [step, setStep] = useState<"form" | "paused" | "confirm" | "success" | "failed">("form");
   const [verifying, setVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [successRef, setSuccessRef] = useState("");
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
   const [selectedGateway, setSelectedGateway] = useState<"paystack" | "monnify" | "muvmonie" | "both">("paystack");
@@ -143,11 +164,9 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
     }
   }, [step]);
 
-  const selectedService = serviceOptions.find((s) => s.label === details.service);
-
   // Paystack Config
   const publicKey = process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || "";
-  const config: any = {
+  const config = {
     reference: `SFTF_${Date.now()}`,
     email: details.email,
     amount: (details.amount || 0) * 100,
@@ -183,7 +202,6 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
       });
       const data = await res.json();
       if (data.status) {
-        setSuccessRef(ref);
         setStep("success");
       } else {
         setErrorMessage(data.message || data.error || "Payment verified but database sync failed.");
@@ -199,7 +217,7 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
 
   const handlePaystackPay = () => {
     initializePayment({
-      onSuccess: (response: any) => handleVerify(response.reference, "paystack"),
+      onSuccess: (response: { reference: string }) => handleVerify(response.reference, "paystack"),
       onClose: () => { },
     });
   };
@@ -229,7 +247,7 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
         date: details.date,
         description: details.description,
       },
-      onComplete: function (response: any) {
+      onComplete: function (response: MonnifyCompleteResponse) {
         if (response.status === "SUCCESS") {
           handleVerify(response.transactionReference, "monnify");
         } else {
@@ -237,7 +255,7 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
           setStep("failed");
         }
       },
-      onClose: function (data: any) {
+      onClose: function () {
         // Modal closed
       }
     });

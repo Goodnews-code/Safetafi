@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { crypto } from "next/dist/compiled/@edge-runtime/primitives"; // Or just use standard crypto if available
 import { getSupabase } from "@/lib/supabase";
 import { revalidatePath } from "next/cache";
 
@@ -51,8 +50,8 @@ export async function POST(req: NextRequest) {
       }
 
       // Map metadata fields consistently with the verify route
-      const metadataFields = transaction.metadata?.custom_fields || [];
-      const getMetaValue = (key: string) => metadataFields.find((f: any) => f.variable_name === key)?.value || "";
+      const metadataFields: { variable_name?: string; value?: string }[] = transaction.metadata?.custom_fields || [];
+      const getMetaValue = (key: string) => metadataFields.find((f) => f.variable_name === key)?.value || "";
 
       const dbTransaction = {
         reference: transaction.reference,
