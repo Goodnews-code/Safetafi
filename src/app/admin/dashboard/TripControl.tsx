@@ -5,7 +5,7 @@ import { useState, useEffect } from "react";
 export default function TripControl() {
   const [tripDate, setTripDate] = useState("");
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
-  const [paymentGateway, setPaymentGateway] = useState<"paystack" | "monnify">("paystack");
+  const [paymentGateway, setPaymentGateway] = useState<"paystack" | "monnify" | "muvmonie">("paystack");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null);
@@ -84,7 +84,7 @@ export default function TripControl() {
     }
   }
 
-  async function handleGatewayChange(val: "paystack" | "monnify") {
+  async function handleGatewayChange(val: "paystack" | "monnify" | "muvmonie") {
     setPaymentGateway(val);
     try {
       const res = await fetch("/api/admin/settings", {
@@ -179,6 +179,13 @@ export default function TripControl() {
                >
                  <span className="material-symbols-outlined text-sm">account_balance_wallet</span>
                  Monnify
+               </button>
+               <button 
+                 onClick={() => handleGatewayChange("muvmonie")}
+                 className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-xl font-black text-xs transition-all ${paymentGateway === 'muvmonie' ? 'bg-white shadow-sm text-[#100287]' : 'text-slate-400 hover:text-slate-600'}`}
+               >
+                 <span className="material-symbols-outlined text-sm">account_balance</span>
+                 MuvMonie
                </button>
             </div>
             <p className="text-[10px] text-slate-400 font-medium ml-1">

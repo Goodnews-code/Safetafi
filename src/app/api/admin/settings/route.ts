@@ -84,6 +84,10 @@ export async function POST(req: NextRequest) {
     upserts.push({ key: "service_pricing", value: JSON.stringify(service_pricing) });
   }
   if (payment_gateway !== undefined) {
+    const allowed = new Set(["paystack", "monnify", "muvmonie"]);
+    if (!allowed.has(String(payment_gateway))) {
+      return NextResponse.json({ error: "Unsupported payment gateway" }, { status: 400 });
+    }
     upserts.push({ key: "payment_gateway", value: String(payment_gateway) });
   }
   if (trip_direction !== undefined) {

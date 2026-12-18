@@ -15,7 +15,8 @@ const getLedgerStats = unstable_cache(
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("transactions")
-      .select("id, amount, status, destination, date");
+      .select("id, amount, status, destination, date")
+      .neq("status", "pending");
     return JSON.parse(JSON.stringify({ data, error }));
   },
   ["ledger-stats"],
@@ -28,6 +29,7 @@ const getRecentTransactions = unstable_cache(
     const { data, error } = await supabase
       .from("transactions")
       .select("*")
+      .neq("status", "pending")
       .order("created_at", { ascending: false })
       .limit(1000);
     return JSON.parse(JSON.stringify({ data, error }));

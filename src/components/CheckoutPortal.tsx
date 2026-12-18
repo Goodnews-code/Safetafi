@@ -66,7 +66,7 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
   const [successRef, setSuccessRef] = useState("");
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
-  const [selectedGateway, setSelectedGateway] = useState<"paystack" | "monnify" | "both">("paystack");
+  const [selectedGateway, setSelectedGateway] = useState<"paystack" | "monnify" | "muvmonie" | "both">("paystack");
   const [tripDirection, setTripDirection] = useState<"to_campus" | "from_campus">("to_campus");
   const [serviceOptions, setServiceOptions] = useState<ServiceOption[]>(DEFAULT_SERVICE_OPTIONS);
   const [returnPickupOptions, setReturnPickupOptions] = useState<PickupPoint[]>(DEFAULT_RETURN_PICKUP_POINTS);
@@ -244,13 +244,60 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
   };
 
 
+  const handleMuvmoniePay = async () => {
+    setVerifying(true);
+    setErrorMessage("");
+    // Open the checkout tab during the click so the browser does not block it.
+    const checkoutTab = window.open("about:blank", "_blank");
+    try {
+      const res = await fetch("/api/muvmonie/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...details, trip_direction: tripDirection }),
+      });
+      const data = await res.json();
+      if (!data.status || !data.checkoutUrl || !data.customOrderId) {
+        checkoutTab?.close();
+        setErrorMessage(data.message || "Could not start MuvMonie checkout.");
+        setStep("failed");
+        return;
+      }
+      sessionStorage.setItem(`muvmonie.checkoutUrl.${data.customOrderId}`, data.checkoutUrl);
+      sessionStorage.setItem(`muvmonie.sessionId.${data.customOrderId}`, data.sessionId || "");
+      sessionStorage.setItem(
+        `muvmonie.booking.${data.customOrderId}`,
+        JSON.stringify(data.booking || { ...details, amount: data.amount, trip_direction: tripDirection }),
+      );
+      if (checkoutTab) {
+        checkoutTab.location.href = data.checkoutUrl;
+      }
+      // Stay on Safetafi so confirmation can finish even if checkout cannot redirect back.
+      window.location.href = `/pay/return?order=${encodeURIComponent(data.customOrderId)}`;
+    } catch {
+      checkoutTab?.close();
+      setErrorMessage("Network error starting MuvMonie checkout.");
+      setStep("failed");
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   const handlePay = () => {
     if (selectedGateway === "monnify") {
       handleMonnifyPay();
+    } else if (selectedGateway === "muvmonie") {
+      handleMuvmoniePay();
     } else {
       handlePaystackPay();
     }
   };
+
+  const payButtonLabel =
+    selectedGateway === "monnify"
+      ? "via Monnify"
+      : selectedGateway === "muvmonie"
+        ? "via MuvMonie"
+        : "via Paystack";
 
   return (
     <>
@@ -555,6 +602,11 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
                     <span className="text-lg font-black text-slate-900">Total Price</span>
                     <span className="text-2xl font-black text-[#100287] md:text-right w-full md:w-auto">{formatNaira(details.amount)}</span>
                   </div>
+                  {selectedGateway === "muvmonie" && (
+                    <p className="text-[11px] font-bold text-slate-500 leading-relaxed">
+                      MuvMonie adds a checkout fee between ₦50.00 and ₦50.50. You will transfer the exact amount shown on the next page.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -587,7 +639,7 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
                       className="flex-[2] bg-[#100287] text-white py-5 rounded-2xl font-black text-lg hover:bg-[#030301] transition-all shadow-xl shadow-blue-600/30 flex items-center justify-center gap-3"
                     >
                       <span className="material-symbols-outlined">lock</span>
-                      Pay Securely {selectedGateway === 'monnify' ? 'via Monnify' : 'via Paystack'}
+                      Pay Securely {payButtonLabel}
                     </button>
                   )}
                 </div>
