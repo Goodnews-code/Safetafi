@@ -26,7 +26,9 @@ function toIsoDate(raw: string): string | undefined {
     .replace(/\s+/g, " ")
     .trim();
 
-  const parsed = new Date(cleaned);
+  const hasYear = /\b(19|20)\d{2}\b/.test(cleaned);
+  const withYear = hasYear ? cleaned : `${cleaned} ${new Date().getFullYear()}`;
+  const parsed = new Date(withYear);
   if (isNaN(parsed.getTime())) return undefined;
 
   const yyyy = parsed.getFullYear();
