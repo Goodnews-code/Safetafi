@@ -14,6 +14,27 @@ import {
   type MuvmonieBooking,
 } from "@/lib/muvmonie";
 
+function toIsoDate(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+
+  const cleaned = trimmed
+    .replace(/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s*/i, "")
+    .replace(/\b(\d{1,2})(st|nd|rd|th)\b/gi, "$1")
+    .replace(/\bof\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const parsed = new Date(cleaned);
+  if (isNaN(parsed.getTime())) return undefined;
+
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+  const dd = String(parsed.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     if (!muvmonieConfigured()) {
@@ -108,10 +129,11 @@ export async function POST(req: NextRequest) {
           },
         ],
         booking: {
-          date: booking.date || undefined,
+          date: toIsoDate(booking.date),
           location: routeLabel,
           notes: booking.description || undefined,
         },
+        tripDate: booking.date || undefined,
         phone: booking.phone,
         seats,
         tripDirection: booking.tripDirection || "to_campus",
