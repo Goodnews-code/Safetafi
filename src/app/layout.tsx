@@ -4,7 +4,6 @@ import "./globals.css";
 
 const publicSans = Public_Sans({
   subsets: ["latin"],
-  weight: ["700", "800", "900"],
   variable: "--font-public-sans",
   display: "swap",
 });
