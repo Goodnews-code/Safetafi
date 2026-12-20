@@ -76,6 +76,15 @@ export async function POST(req: NextRequest) {
     }
 
     const totalAmount = liveUnitAmount * seats;
+    const routeLabel = booking.destination
+      ? `${booking.service} -> ${booking.destination}`
+      : booking.service;
+    const summaryParts = [
+      `${seats} ${seats === 1 ? "Seat" : "Seats"}: ${routeLabel}`,
+      booking.date ? `(${booking.date})` : "",
+      booking.description || "",
+    ].filter(Boolean);
+    const metadataDescription = summaryParts.join(" ").slice(0, 500);
 
     // Keep customer details in an off-ledger draft only. The admin transactions
     // table is written after MuvMonie confirms payment.
@@ -85,7 +94,29 @@ export async function POST(req: NextRequest) {
       amount: totalAmount,
       customOrderId,
       customerEmail: booking.email,
+      customerName: booking.name,
+      currency: "NGN",
       redirectUrl,
+      metadata: {
+        description: metadataDescription,
+        lineItems: [
+          {
+            name: routeLabel,
+            quantity: seats,
+            unitPrice: liveUnitAmount,
+            category: "transport",
+          },
+        ],
+        booking: {
+          date: booking.date || undefined,
+          location: routeLabel,
+          notes: booking.description || undefined,
+        },
+        phone: booking.phone,
+        seats,
+        tripDirection: booking.tripDirection || "to_campus",
+        coPassengers,
+      },
     });
 
     await saveCheckoutDraft(customOrderId, {

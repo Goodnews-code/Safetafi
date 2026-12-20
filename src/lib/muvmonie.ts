@@ -118,16 +118,46 @@ export function verifyMuvmonieSignature(rawBody: string, signature: string, secr
   return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
 }
 
+export type MuvmonieLineItem = {
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  sku?: string;
+  category?: string;
+};
+
+export type MuvmonieCheckoutMetadata = {
+  description?: string;
+  lineItems?: MuvmonieLineItem[];
+  booking?: {
+    date?: string;
+    time?: string;
+    duration?: number;
+    location?: string;
+    staffName?: string;
+    notes?: string;
+  };
+  [key: string]: unknown;
+};
+
 export async function createMuvmonieCheckout(input: {
   amount: number;
   customOrderId: string;
   customerEmail: string;
+  customerName?: string;
+  currency?: "NGN";
   redirectUrl: string;
+  metadata?: MuvmonieCheckoutMetadata;
 }) {
+  const payload = {
+    ...input,
+    currency: input.currency || "NGN",
+    ...(input.customerName ? { customerName: input.customerName.slice(0, 100) } : {}),
+  };
   const res = await fetch(checkoutCreateUrl(), {
     method: "POST",
     headers: muvmonieHeaders(),
-    body: JSON.stringify(input),
+    body: JSON.stringify(payload),
   });
   const raw = await res.text();
   let data: CheckoutSessionResponse | null = null;
