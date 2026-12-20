@@ -15,7 +15,7 @@ const getLedgerStats = unstable_cache(
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("transactions")
-      .select("id, amount, status, destination, date, description")
+      .select("id, amount, status, service, destination, date, description")
       .neq("status", "pending");
     return JSON.parse(JSON.stringify({ data, error }));
   },

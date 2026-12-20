@@ -25,6 +25,7 @@ interface StatTransaction {
   id: string;
   amount: number;
   status: string;
+  service?: string;
   destination: string;
   date: string;
   description?: string;
@@ -107,14 +108,34 @@ export default function TransactionLedger({
     );
     const totalRevenue = successfulOnes.reduce((acc, t) => acc + (t.amount || 0), 0);
     const successCount = successfulOnes.length;
-    const totalSeats = successfulOnes.reduce(
-      (acc, t) => acc + parseBookingDescription(t.description).seats,
-      0,
-    );
+
+    let totalSeats = 0;
+    let namedSeats = 0;
+    let extraLuggageSeats = 0;
+
+    for (const t of successfulOnes) {
+      const parsed = parseBookingDescription(t.description);
+      totalSeats += parsed.seats;
+      const namedInBooking = 1 + parsed.coPassengers.length;
+      namedSeats += Math.min(parsed.seats, namedInBooking);
+      extraLuggageSeats += Math.max(0, parsed.seats - namedInBooking);
+    }
+
     const totalCheckouts = filteredStats.length;
+    const successRate =
+      totalCheckouts > 0 ? Math.round((successCount / totalCheckouts) * 100) : 0;
     const avgOrderValue = successCount > 0 ? totalRevenue / successCount : 0;
 
-    return { totalRevenue, successCount, totalSeats, totalCheckouts, avgOrderValue };
+    return {
+      totalRevenue,
+      successCount,
+      totalSeats,
+      namedSeats,
+      extraLuggageSeats,
+      totalCheckouts,
+      successRate,
+      avgOrderValue,
+    };
   }, [filteredStats]);
 
   const formatNaira = (amt: number) =>
@@ -147,58 +168,80 @@ export default function TransactionLedger({
 
       {/* Statistics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-        {/* Revenue Card */}
-        <div className="bg-white p-6 md:p-8 rounded-[2rem] border border-slate-100 shadow-sm relative overflow-hidden group hover:shadow-xl hover:shadow-blue-600/5 transition-all">
+        {/* Column 1: Total Payments In (Revenue) */}
+        <div className="bg-white p-6 md:p-7 rounded-[2rem] border border-slate-100 shadow-sm relative overflow-hidden group hover:shadow-xl hover:shadow-blue-600/5 transition-all">
           <div className="absolute -right-4 -bottom-4 opacity-5 group-hover:scale-150 transition-transform">
             <span className="material-symbols-outlined text-9xl text-[#0047BB]">payments</span>
           </div>
-          <p className="text-[10px] md:text-xs font-black text-slate-400 uppercase tracking-widest mb-2">
-            Revenue {isAllTime ? "(All Time)" : "(Selected)"}
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
+            Payments In {isAllTime ? "(All Time)" : "(Selected)"}
           </p>
           <div className="flex items-baseline gap-2">
             <h3 className="text-2xl md:text-3xl font-black text-[#0047BB]">
               {formatNaira(stats.totalRevenue)}
             </h3>
           </div>
-          <p className="text-[10px] md:text-xs text-slate-400 mt-4 leading-relaxed font-medium">
-            From <strong>{stats.successCount}</strong> successful bookings &middot; <strong>{stats.totalSeats}</strong> {stats.totalSeats === 1 ? "seat" : "seats"}.
+          <p className="text-[11px] text-slate-500 mt-4 leading-relaxed font-medium">
+            From <strong>{stats.successCount}</strong> verified {stats.successCount === 1 ? "payment" : "payments"} &middot; Avg{" "}
+            <strong>{formatNaira(stats.avgOrderValue)}</strong>
           </p>
         </div>
 
-        {/* Volume Card */}
-        <div className="bg-white p-6 md:p-8 rounded-[2rem] border border-slate-100 shadow-sm relative overflow-hidden group hover:shadow-xl hover:shadow-orange-600/5 transition-all">
+        {/* Column 2: Total Seats Booked */}
+        <div className="bg-white p-6 md:p-7 rounded-[2rem] border border-slate-100 shadow-sm relative overflow-hidden group hover:shadow-xl hover:shadow-indigo-600/5 transition-all">
           <div className="absolute -right-4 -bottom-4 opacity-5 group-hover:scale-150 transition-transform">
-            <span className="material-symbols-outlined text-9xl text-orange-600">bar_chart</span>
+            <span className="material-symbols-outlined text-9xl text-[#100287]">airline_seat_recline_extra</span>
           </div>
-          <p className="text-[10px] md:text-xs font-black text-slate-400 uppercase tracking-widest mb-2">
-            Checkouts {isAllTime ? "(Total)" : "(Selected)"}
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
+            Total Seats {isAllTime ? "(All Time)" : "(Selected)"}
           </p>
           <div className="flex items-baseline gap-2">
             <h3 className="text-2xl md:text-3xl font-black text-slate-900">
-              {stats.totalCheckouts}
+              {stats.totalSeats}
             </h3>
+            <span className="text-xs font-black text-[#100287] uppercase tracking-wider">
+              {stats.totalSeats === 1 ? "Seat" : "Seats"}
+            </span>
           </div>
-          <p className="text-[10px] md:text-xs text-slate-400 mt-4 leading-relaxed font-medium">
-            Success Rate: <strong>{stats.totalCheckouts > 0 ? Math.round((stats.successCount / stats.totalCheckouts) * 100) : 0}%</strong>
-          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[10px] font-black">
+            <span className="bg-blue-50 text-[#100287] px-2.5 py-1 rounded-lg border border-blue-100">
+              {stats.namedSeats} Named
+            </span>
+            {stats.extraLuggageSeats > 0 && (
+              <span className="bg-amber-50 text-amber-700 px-2.5 py-1 rounded-lg border border-amber-100">
+                {stats.extraLuggageSeats} Extra / Luggage
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Average Order Value Card */}
-        <div className="bg-[#001B44] p-6 md:p-8 rounded-[2rem] border border-slate-800 shadow-2xl relative overflow-hidden group">
-          <div className="absolute -right-4 -bottom-4 opacity-10">
-            <span className="material-symbols-outlined text-9xl text-white">analytics</span>
+        {/* Column 3: Checkouts & Success Rate */}
+        <div className="bg-white p-6 md:p-7 rounded-[2rem] border border-slate-100 shadow-sm relative overflow-hidden group hover:shadow-xl hover:shadow-orange-600/5 transition-all">
+          <div className="absolute -right-4 -bottom-4 opacity-5 group-hover:scale-150 transition-transform">
+            <span className="material-symbols-outlined text-9xl text-orange-600">bar_chart</span>
           </div>
-          <p className="text-[10px] md:text-xs font-black text-slate-500 uppercase tracking-widest mb-2">
-            Avg. Size {isAllTime ? "(Overall)" : "(Selected)"}
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
+            Checkouts {isAllTime ? "(Total)" : "(Selected)"}
           </p>
-          <div className="flex items-baseline gap-2">
-            <h3 className="text-2xl md:text-3xl font-black text-white">
-              {formatNaira(stats.avgOrderValue)}
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="text-2xl md:text-3xl font-black text-slate-900">
+              {stats.totalCheckouts}
             </h3>
+            <span className="text-xs font-black text-green-600 bg-green-50 px-2.5 py-1 rounded-lg border border-green-100">
+              {stats.successRate}% Verified
+            </span>
           </div>
-          <p className="text-[10px] md:text-xs text-slate-400 mt-4 leading-relaxed">
-            Per successful logistics booking.
-          </p>
+          <div className="mt-4 space-y-1.5">
+            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-green-500 rounded-full transition-all duration-500"
+                style={{ width: `${stats.successRate}%` }}
+              />
+            </div>
+            <p className="text-[10px] text-slate-400 font-medium">
+              {stats.successCount} paid of {stats.totalCheckouts} attempts
+            </p>
+          </div>
         </div>
       </div>
 
