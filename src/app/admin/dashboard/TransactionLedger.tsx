@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useCallback } from "react";
 import TransactionTable from "./TransactionTable";
+import { parseBookingDescription } from "@/lib/bookingSeats";
 
 interface Transaction {
   id: string;
@@ -26,6 +27,7 @@ interface StatTransaction {
   status: string;
   destination: string;
   date: string;
+  description?: string;
 }
 
 interface TransactionLedgerProps {
@@ -60,19 +62,24 @@ export default function TransactionLedger({
     }
     setExporting(true);
     try {
-      const headers = ["Customer", "Phone", "Email", "Meeting Point", "Destination", "Schedule", "Amount (NGN)", "Status", "Reference", "Transaction Date"];
-      const rows = visibleTransactions.map((tr) => [
-        `"${tr.customer_name || 'Anonymous'}"`,
-        `"${tr.phone || 'N/A'}"`,
-        `"${tr.email || 'N/A'}"`,
-        `"${tr.service || 'Logistics'}"`,
-        `"${tr.destination || 'N/A'}"`,
-        `"${tr.date || 'N/A'}"`,
-        tr.amount || 0,
-        tr.status?.toUpperCase() || 'UNKNOWN',
-        `"${tr.reference}"`,
-        `"${new Date(tr.created_at || tr.paid_at).toLocaleString()}"`
-      ]);
+      const headers = ["Customer", "Phone", "Email", "Seats", "Co-Passengers", "Meeting Point", "Destination", "Schedule", "Amount (NGN)", "Status", "Reference", "Transaction Date"];
+      const rows = visibleTransactions.map((tr) => {
+        const parsed = parseBookingDescription(tr.description);
+        return [
+          `"${tr.customer_name || 'Anonymous'}"`,
+          `"${tr.phone || 'N/A'}"`,
+          `"${tr.email || 'N/A'}"`,
+          parsed.seats,
+          `"${parsed.coPassengers.join("; ")}"`,
+          `"${tr.service || 'Logistics'}"`,
+          `"${tr.destination || 'N/A'}"`,
+          `"${tr.date || 'N/A'}"`,
+          tr.amount || 0,
+          tr.status?.toUpperCase() || 'UNKNOWN',
+          `"${tr.reference}"`,
+          `"${new Date(tr.created_at || tr.paid_at).toLocaleString()}"`
+        ];
+      });
       const csvContent = [headers.join(","), ...rows.map((row) => row.join(","))].join("\n");
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
@@ -100,10 +107,14 @@ export default function TransactionLedger({
     );
     const totalRevenue = successfulOnes.reduce((acc, t) => acc + (t.amount || 0), 0);
     const successCount = successfulOnes.length;
+    const totalSeats = successfulOnes.reduce(
+      (acc, t) => acc + parseBookingDescription(t.description).seats,
+      0,
+    );
     const totalCheckouts = filteredStats.length;
     const avgOrderValue = successCount > 0 ? totalRevenue / successCount : 0;
 
-    return { totalRevenue, successCount, totalCheckouts, avgOrderValue };
+    return { totalRevenue, successCount, totalSeats, totalCheckouts, avgOrderValue };
   }, [filteredStats]);
 
   const formatNaira = (amt: number) =>
@@ -150,7 +161,7 @@ export default function TransactionLedger({
             </h3>
           </div>
           <p className="text-[10px] md:text-xs text-slate-400 mt-4 leading-relaxed font-medium">
-            From <strong>{stats.successCount}</strong> successful bookings.
+            From <strong>{stats.successCount}</strong> successful bookings &middot; <strong>{stats.totalSeats}</strong> {stats.totalSeats === 1 ? "seat" : "seats"}.
           </p>
         </div>
 

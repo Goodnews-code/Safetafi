@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  clampSeats,
+  formatBookingDescription,
+  parseBookingDescription,
+  type CoPassenger,
+} from "@/lib/bookingSeats";
+import {
   createMuvmonieCheckout,
   muvmonieConfigured,
   resolveLiveServiceAmount,
@@ -19,6 +25,8 @@ export async function POST(req: NextRequest) {
 
     const body = (await req.json()) as Partial<MuvmonieBooking> & {
       trip_direction?: "to_campus" | "from_campus";
+      seats?: number;
+      coPassengers?: CoPassenger[];
     };
     const tripDirection =
       body.tripDirection === "from_campus" || body.trip_direction === "from_campus"
@@ -26,6 +34,17 @@ export async function POST(req: NextRequest) {
         : body.tripDirection === "to_campus" || body.trip_direction === "to_campus"
           ? "to_campus"
           : undefined;
+    const seats = clampSeats(body.seats);
+    const coPassengers = Array.isArray(body.coPassengers)
+      ? body.coPassengers.slice(0, Math.max(0, seats - 1))
+      : [];
+    const parsedNotes = parseBookingDescription(body.description).notes;
+    const authoritativeDescription = formatBookingDescription({
+      seats,
+      coPassengers,
+      notes: parsedNotes,
+    });
+
     const booking: MuvmonieBooking = {
       name: String(body.name || "").trim(),
       email: String(body.email || "").trim(),
@@ -33,7 +52,7 @@ export async function POST(req: NextRequest) {
       service: String(body.service || "").trim(),
       destination: String(body.destination || "").trim(),
       date: String(body.date || "").trim(),
-      description: String(body.description || "").trim(),
+      description: authoritativeDescription,
       amount: Number(body.amount),
       tripDirection,
     };
@@ -45,23 +64,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const liveAmount = await resolveLiveServiceAmount(booking.service, {
+    const liveUnitAmount = await resolveLiveServiceAmount(booking.service, {
       destination: booking.destination,
       tripDirection: booking.tripDirection,
     });
-    if (!liveAmount || liveAmount <= 0) {
+    if (!liveUnitAmount || liveUnitAmount <= 0) {
       return NextResponse.json(
         { status: false, message: "Selected meeting point is not available." },
         { status: 400 },
       );
     }
 
+    const totalAmount = liveUnitAmount * seats;
+
     // Keep customer details in an off-ledger draft only. The admin transactions
     // table is written after MuvMonie confirms payment.
     const customOrderId = `SFTF_MUV_${Date.now()}`;
     const redirectUrl = `${siteOrigin(req)}/pay/return?order=${encodeURIComponent(customOrderId)}`;
     const session = await createMuvmonieCheckout({
-      amount: liveAmount,
+      amount: totalAmount,
       customOrderId,
       customerEmail: booking.email,
       redirectUrl,
@@ -76,7 +97,7 @@ export async function POST(req: NextRequest) {
       destination: booking.destination,
       date: booking.date,
       description: booking.description,
-      amount: liveAmount,
+      amount: totalAmount,
       tripDirection: booking.tripDirection,
     });
 
@@ -85,9 +106,9 @@ export async function POST(req: NextRequest) {
       customOrderId,
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
-      amount: session.amount ?? liveAmount,
+      amount: session.amount ?? totalAmount,
       feeAmount: session.feeAmount ?? 50,
-      payableAmount: session.payableAmount ?? liveAmount + 50,
+      payableAmount: session.payableAmount ?? totalAmount + 50,
       booking: {
         name: booking.name,
         email: booking.email,
@@ -96,7 +117,8 @@ export async function POST(req: NextRequest) {
         destination: booking.destination,
         date: booking.date,
         description: booking.description,
-        amount: liveAmount,
+        amount: totalAmount,
+        seats,
         tripDirection: booking.tripDirection,
       },
     });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
+import { parseBookingDescription } from "@/lib/bookingSeats";
 
 interface Transaction {
   id: string;
@@ -154,16 +155,30 @@ export default function TransactionTable({ transactions, title = "All Orders", o
     }
   }, [visibleTransactions, currentActiveMonth, activeDay, onFilteredTransactionsChange]);
 
-  const renderRow = (tr: Transaction) => (
+  const renderRow = (tr: Transaction) => {
+    const { seats, coPassengers } = parseBookingDescription(tr.description);
+    return (
     <tr key={tr.id} className="hover:bg-slate-50 transition-colors group">
       <td className="px-8 py-6">
         <div className="flex flex-col">
-          <span className="font-black text-slate-900 group-hover:text-[#100287] transition-colors text-sm">
-            {tr.customer_name || "Anonymous Client"}
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-black text-slate-900 group-hover:text-[#100287] transition-colors text-sm">
+              {tr.customer_name || "Anonymous Client"}
+            </span>
+            {seats > 1 && (
+              <span className="text-[9px] font-black uppercase tracking-wider bg-[#100287]/10 text-[#100287] px-2 py-0.5 rounded-md border border-[#100287]/20">
+                {seats} Seats
+              </span>
+            )}
+          </div>
           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1">
             {tr.phone || "No Phone"}
           </span>
+          {coPassengers.length > 0 && (
+            <span className="text-[10px] font-semibold text-slate-500 mt-1.5 leading-snug">
+              Co-{coPassengers.length === 1 ? "passenger" : "passengers"}: {coPassengers.join(", ")}
+            </span>
+          )}
         </div>
       </td>
       <td className="px-8 py-6">
@@ -221,7 +236,8 @@ export default function TransactionTable({ transactions, title = "All Orders", o
         </span>
       </td>
     </tr>
-  );
+    );
+  };
 
   return (
     <div className="bg-white rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden mb-12">

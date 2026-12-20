@@ -3,6 +3,12 @@
 import { useState, useEffect, useRef } from "react";
 import { usePaystackPayment } from "react-paystack";
 import Script from "next/script";
+import {
+  MAX_SEATS,
+  clampSeats,
+  formatBookingDescription,
+  type CoPassenger,
+} from "@/lib/bookingSeats";
 
 interface MonnifyCompleteResponse {
   status: string;
@@ -104,6 +110,35 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
     description: "",
     destination: "Campus Gate",
   });
+  const [seats, setSeats] = useState<number>(1);
+  const [coPassengers, setCoPassengers] = useState<CoPassenger[]>([]);
+
+  const handleSeatsChange = (next: number) => {
+    const clamped = clampSeats(next);
+    setSeats(clamped);
+    setCoPassengers((prev) => {
+      const needed = Math.max(0, clamped - 1);
+      if (prev.length === needed) return prev;
+      if (prev.length > needed) return prev.slice(0, needed);
+      return [
+        ...prev,
+        ...Array.from({ length: needed - prev.length }, () => ({ name: "", phone: "" })),
+      ];
+    });
+  };
+
+  const handleCoPassengerChange = (index: number, field: "name" | "phone", value: string) => {
+    setCoPassengers((prev) =>
+      prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)),
+    );
+  };
+
+  const totalAmount = (details.amount || 0) * seats;
+  const formattedDescription = formatBookingDescription({
+    seats,
+    coPassengers,
+    notes: details.description,
+  });
 
   // Fetch live trip settings on mount
   useEffect(() => {
@@ -181,7 +216,7 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
   const config = {
     reference: `SFTF_${Date.now()}`,
     email: details.email,
-    amount: (details.amount || 0) * 100,
+    amount: totalAmount * 100,
     currency: "NGN",
     publicKey,
     // Including these outside metadata makes them appear in the Paystack Customer profile
@@ -195,7 +230,8 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
         { display_name: tripDirection === "from_campus" ? "Pickup Point" : "Meeting Point", variable_name: "service", value: details.service },
         { display_name: tripDirection === "from_campus" ? "Drop-off Destination" : "Destination", variable_name: "destination", value: details.destination },
         { display_name: "Trip Direction", variable_name: "trip_direction", value: tripDirection },
-        { display_name: "Additional Info", variable_name: "description", value: details.description },
+        { display_name: "Seats", variable_name: "seats", value: String(seats) },
+        { display_name: "Additional Info", variable_name: "description", value: formattedDescription },
       ],
     },
   };
@@ -242,22 +278,23 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
     }
 
     window.MonnifySDK.initialize({
-      amount: details.amount,
+      amount: totalAmount,
       currency: "NGN",
       reference: `SFTF_MON_${Date.now()}`,
       customerFullName: details.name,
       customerEmail: details.email,
       apiKey: process.env.NEXT_PUBLIC_MONNIFY_API_KEY,
       contractCode: process.env.NEXT_PUBLIC_MONNIFY_CONTRACT_CODE,
-      paymentDescription: `Booking for ${details.service} to ${details.destination} - ${details.date}`,
+      paymentDescription: `Booking (${seats} ${seats === 1 ? "seat" : "seats"}) for ${details.service} to ${details.destination} - ${details.date}`,
       metadata: {
         name: details.name,
         phone: details.phone,
         service: details.service,
         destination: details.destination,
         trip_direction: tripDirection,
+        seats: String(seats),
         date: details.date,
-        description: details.description,
+        description: formattedDescription,
       },
       onComplete: function (response: MonnifyCompleteResponse) {
         if (response.status === "SUCCESS") {
@@ -283,7 +320,13 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
       const res = await fetch("/api/muvmonie/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...details, trip_direction: tripDirection }),
+        body: JSON.stringify({
+          ...details,
+          seats,
+          coPassengers,
+          description: formattedDescription,
+          trip_direction: tripDirection,
+        }),
       });
       const data = await res.json();
       if (!data.status || !data.checkoutUrl || !data.customOrderId) {
@@ -558,6 +601,78 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
 
 
 
+              {/* Number of Seats (1 - 5) & Optional Co-Passengers */}
+              <div className="bg-slate-50 border border-slate-100 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      Number of Seats (Max {MAX_SEATS})
+                    </label>
+                    <p className="text-xs font-bold text-slate-600 mt-1">
+                      {seats} {seats === 1 ? "seat" : "seats"} &times; {formatNaira(details.amount)} ={" "}
+                      <span className="text-[#100287] font-black">{formatNaira(totalAmount)}</span>
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSeatsChange(seats - 1)}
+                      disabled={seats <= 1}
+                      aria-label="Decrease seats"
+                      className="w-11 h-11 rounded-xl bg-white border border-slate-200 font-black text-lg text-slate-700 hover:border-[#100287] hover:text-[#100287] transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
+                    >
+                      &minus;
+                    </button>
+                    <div className="w-14 h-11 rounded-xl bg-white border-2 border-[#100287] font-black text-base text-[#100287] flex items-center justify-center">
+                      {seats}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSeatsChange(seats + 1)}
+                      disabled={seats >= MAX_SEATS}
+                      aria-label="Increase seats"
+                      className="w-11 h-11 rounded-xl bg-white border border-slate-200 font-black text-lg text-slate-700 hover:border-[#100287] hover:text-[#100287] transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                {seats > 1 && (
+                  <div className="pt-4 border-t border-slate-200/80 space-y-3">
+                    <div className="space-y-1">
+                      <span className="block text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                        Co-Passenger Details (Optional)
+                      </span>
+                      <p className="text-[11px] font-bold text-slate-500 leading-relaxed">
+                        If this extra seat is for <span className="text-slate-700">luggage</span>, you can leave this empty. If it is for <span className="text-[#100287]">another passenger</span>, please make sure you fill in their correct name and phone number.
+                      </p>
+                    </div>
+                    <div className="space-y-2.5">
+                      {coPassengers.map((cp, idx) => (
+                        <div key={idx} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="text"
+                            placeholder={`Passenger ${idx + 2} Name (optional)`}
+                            value={cp.name}
+                            onChange={(e) => handleCoPassengerChange(idx, "name", e.target.value)}
+                            className="w-full bg-white border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-4 focus:ring-blue-100 focus:border-[#100287] transition-all font-bold text-slate-700 text-xs"
+                          />
+                          <input
+                            type="tel"
+                            placeholder={`Passenger ${idx + 2} Phone (optional)`}
+                            value={cp.phone || ""}
+                            onChange={(e) => handleCoPassengerChange(idx, "phone", e.target.value)}
+                            className="w-full bg-white border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-4 focus:ring-blue-100 focus:border-[#100287] transition-all font-bold text-slate-700 text-xs"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button type="submit" className="w-full bg-[#100287] text-white py-5 rounded-2xl font-black text-lg hover:bg-[#030301] transition-all shadow-xl shadow-blue-600/25 flex items-center justify-center gap-3 group">
                 Review Booking
                 <span className="material-symbols-outlined group-hover:translate-x-1 transition-transform">arrow_forward</span>
@@ -644,9 +759,26 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
                     <span className="text-xs font-black text-slate-400 uppercase tracking-widest">Scheduled</span>
                     <span className="text-sm font-black text-[#E7B036] md:text-right w-full md:w-auto">{details.date}</span>
                   </div>
+                  <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-slate-200 pb-4 gap-1 md:gap-0">
+                    <span className="text-xs font-black text-slate-400 uppercase tracking-widest">Seats</span>
+                    <span className="text-sm font-black text-slate-900 md:text-right w-full md:w-auto">
+                      {seats} {seats === 1 ? "Seat" : "Seats"} ({formatNaira(details.amount)} each)
+                    </span>
+                  </div>
+                  {seats > 1 && coPassengers.some((cp) => cp.name.trim() || cp.phone?.trim()) && (
+                    <div className="flex flex-col md:flex-row md:items-start justify-between border-b border-slate-200 pb-4 gap-1 md:gap-4">
+                      <span className="text-xs font-black text-slate-400 uppercase tracking-widest">Co-Passengers</span>
+                      <span className="text-xs font-bold text-slate-700 md:text-right w-full md:w-auto">
+                        {coPassengers
+                          .map((cp) => [cp.name.trim(), cp.phone?.trim()].filter(Boolean).join(" — "))
+                          .filter(Boolean)
+                          .join(", ")}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex flex-col md:flex-row md:items-center justify-between pt-2 gap-1 md:gap-0">
                     <span className="text-lg font-black text-slate-900">Total Price</span>
-                    <span className="text-2xl font-black text-[#100287] md:text-right w-full md:w-auto">{formatNaira(details.amount)}</span>
+                    <span className="text-2xl font-black text-[#100287] md:text-right w-full md:w-auto">{formatNaira(totalAmount)}</span>
                   </div>
                   {selectedGateway === "muvmonie" && (
                     <p className="text-[11px] font-bold text-slate-500 leading-relaxed">
