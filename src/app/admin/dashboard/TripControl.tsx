@@ -2,10 +2,16 @@
 
 import { useState, useEffect } from "react";
 
+function normalizeTripDate(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b(?!,)/i, "$1,");
+}
+
 export default function TripControl() {
-  const [tripDate, setTripDate] = useState("");
+  const [tripDates, setTripDates] = useState<string[]>([]);
+  const [newDateInput, setNewDateInput] = useState("");
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
-  const [paymentGateway, setPaymentGateway] = useState<"paystack" | "monnify" | "muvmonie">("paystack");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null);
@@ -15,9 +21,14 @@ export default function TripControl() {
     fetch("/api/admin/settings")
       .then((r) => r.json())
       .then((data) => {
-        setTripDate(data.trip_date ?? "");
+        const loadedDates: string[] =
+          Array.isArray(data.trip_dates) && data.trip_dates.length > 0
+            ? data.trip_dates
+            : data.trip_date
+              ? [data.trip_date]
+              : [];
+        setTripDates(loadedDates);
         setPaymentsEnabled(data.payments_enabled ?? false);
-        setPaymentGateway(data.payment_gateway ?? "paystack");
       })
       .catch(() => showToast("error", "Could not load current settings."))
       .finally(() => setLoading(false));
@@ -28,25 +39,55 @@ export default function TripControl() {
     setTimeout(() => setToast(null), 4000);
   }
 
-  async function handleSave() {
-    if (!tripDate.trim()) {
+  function handleAddDate() {
+    const normalized = normalizeTripDate(newDateInput);
+    if (!normalized) {
       showToast("error", "Please enter a trip date.");
       return;
     }
+    if (tripDates.some((d) => d.toLowerCase() === normalized.toLowerCase())) {
+      showToast("error", "This trip date is already in the list.");
+      return;
+    }
+    setTripDates((prev) => [...prev, normalized]);
+    setNewDateInput("");
+  }
 
-    // Auto-fix missing comma after weekday (e.g. "Wednesday 19" -> "Wednesday, 19")
-    const normalizedTripDate = tripDate.trim().replace(/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b(?!,)/i, "$1,");
-    setTripDate(normalizedTripDate);
+  function handleRemoveDate(index: number) {
+    if (tripDates.length <= 1) {
+      showToast("error", "At least one trip date is required.");
+      return;
+    }
+    setTripDates((prev) => prev.filter((_, i) => i !== index));
+  }
 
+  function handleUpdateDate(index: number, value: string) {
+    setTripDates((prev) => prev.map((d, i) => (i === index ? value : d)));
+  }
+
+  async function handleSave() {
+    const pendingNew = normalizeTripDate(newDateInput);
+    let datesToSave = tripDates.map(normalizeTripDate).filter(Boolean);
+    if (pendingNew && !datesToSave.some((d) => d.toLowerCase() === pendingNew.toLowerCase())) {
+      datesToSave = [...datesToSave, pendingNew];
+      setNewDateInput("");
+    }
+
+    if (datesToSave.length === 0) {
+      showToast("error", "Please add at least one trip date.");
+      return;
+    }
+
+    setTripDates(datesToSave);
     setSaving(true);
     try {
       const res = await fetch("/api/admin/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          trip_date: normalizedTripDate, 
+        body: JSON.stringify({
+          trip_dates: datesToSave,
+          trip_date: datesToSave[0],
           payments_enabled: paymentsEnabled,
-          payment_gateway: paymentGateway 
         }),
       });
       const data = await res.json();
@@ -81,25 +122,6 @@ export default function TripControl() {
     } catch {
       setPaymentsEnabled(!newVal); // revert
       showToast("error", "Network error during toggle.");
-    }
-  }
-
-  async function handleGatewayChange(val: "paystack" | "monnify" | "muvmonie") {
-    setPaymentGateway(val);
-    try {
-      const res = await fetch("/api/admin/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payment_gateway: val }),
-      });
-      const data = await res.json();
-      if (data.status) {
-        showToast("success", `Gateway switched to ${val.toUpperCase()}.`);
-      } else {
-        showToast("error", data.error || "Gateway switch failed.");
-      }
-    } catch {
-      showToast("error", "Network error during gateway switch.");
     }
   }
 
@@ -143,53 +165,69 @@ export default function TripControl() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 relative z-10">
 
-          {/* ── Trip Date Input ── */}
-          <div className="space-y-2">
+          {/* ── Trip Dates Manager ── */}
+          <div className="space-y-3">
             <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Next Trip Date
+              Active Trip Dates ({tripDates.length})
             </label>
-            <input
-              type="text"
-              value={tripDate}
-              onChange={(e) => setTripDate(e.target.value)}
-              placeholder="e.g. Thursday, 9th of April, 2026"
-              className="w-full bg-slate-50 border border-slate-200 px-5 py-3.5 rounded-2xl outline-none focus:ring-4 focus:ring-blue-100 focus:border-[#100287] transition-all font-bold text-slate-700 text-sm"
-            />
-            <p className="text-[10px] text-slate-400 font-medium ml-1">
-              This date appears in the booking form &amp; paused notice.
-            </p>
-          </div>
 
-          {/* ── Payment Provider Selection ── */}
-          <div className="space-y-2">
-            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Payment Provider
-            </label>
-            <div className="flex p-1.5 bg-slate-50 border border-slate-200 rounded-2xl gap-1">
-               <button 
-                 onClick={() => handleGatewayChange("paystack")}
-                 className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-xl font-black text-xs transition-all ${paymentGateway === 'paystack' ? 'bg-white shadow-sm text-[#100287]' : 'text-slate-400 hover:text-slate-600'}`}
-               >
-                 <span className="material-symbols-outlined text-sm">bolt</span>
-                 Paystack
-               </button>
-               <button 
-                 onClick={() => handleGatewayChange("monnify")}
-                 className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-xl font-black text-xs transition-all ${paymentGateway === 'monnify' ? 'bg-white shadow-sm text-[#100287]' : 'text-slate-400 hover:text-slate-600'}`}
-               >
-                 <span className="material-symbols-outlined text-sm">account_balance_wallet</span>
-                 Monnify
-               </button>
-               <button 
-                 onClick={() => handleGatewayChange("muvmonie")}
-                 className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-xl font-black text-xs transition-all ${paymentGateway === 'muvmonie' ? 'bg-white shadow-sm text-[#100287]' : 'text-slate-400 hover:text-slate-600'}`}
-               >
-                 <span className="material-symbols-outlined text-sm">account_balance</span>
-                 MuvMonie
-               </button>
+            <div className="space-y-2">
+              {tripDates.map((dateStr, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type="text"
+                      value={dateStr}
+                      onChange={(e) => handleUpdateDate(idx, e.target.value)}
+                      placeholder="e.g. Thursday, 9th of April, 2026"
+                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-2xl outline-none focus:ring-4 focus:ring-blue-100 focus:border-[#100287] transition-all font-bold text-slate-700 text-sm pr-20"
+                    />
+                    {idx === 0 && (
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] font-black uppercase tracking-widest bg-[#100287]/10 text-[#100287] px-2 py-1 rounded-lg">
+                        Primary
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveDate(idx)}
+                    disabled={tripDates.length <= 1}
+                    title={tripDates.length <= 1 ? "At least one date is required" : "Remove date"}
+                    className="w-11 h-11 rounded-2xl border border-slate-200 bg-slate-50 text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-all flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-lg">delete</span>
+                  </button>
+                </div>
+              ))}
             </div>
+
+            {/* Add another date */}
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="text"
+                value={newDateInput}
+                onChange={(e) => setNewDateInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddDate();
+                  }
+                }}
+                placeholder="Add another date (e.g. Saturday, 11th of April, 2026)"
+                className="flex-1 bg-white border border-dashed border-slate-300 px-4 py-3 rounded-2xl outline-none focus:ring-4 focus:ring-blue-100 focus:border-[#100287] transition-all font-bold text-slate-700 text-sm"
+              />
+              <button
+                type="button"
+                onClick={handleAddDate}
+                className="bg-slate-900 text-white px-4 py-3 rounded-2xl font-black text-xs uppercase tracking-wider hover:bg-[#100287] transition-all flex items-center gap-1.5 flex-shrink-0 active:scale-95"
+              >
+                <span className="material-symbols-outlined text-base">add</span>
+                Add
+              </button>
+            </div>
+
             <p className="text-[10px] text-slate-400 font-medium ml-1">
-              Active gateway for all customer transactions.
+              Customers will pick from these dates in a dropdown menu. Click Save Trip Settings to publish changes.
             </p>
           </div>
 

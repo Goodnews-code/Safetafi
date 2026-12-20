@@ -7,7 +7,7 @@ export async function GET() {
   const { data, error } = await supabase
     .from("app_settings")
     .select("key, value")
-    .in("key", ["trip_date", "payments_enabled", "service_pricing", "payment_gateway", "trip_direction", "return_pickup_points", "return_pricing"]);
+    .in("key", ["trip_date", "trip_dates", "payments_enabled", "service_pricing", "payment_gateway", "trip_direction", "return_pickup_points", "return_pricing"]);
 
   const defaultPricing = [
     { id: "berger", label: "Berger", amount: 11000, icon: "location_on", enabled: true },
@@ -35,6 +35,7 @@ export async function GET() {
     // Fallback defaults so checkout never fully breaks
     return NextResponse.json({
       trip_date: "Tuesday, 7th of April, 2026",
+      trip_dates: ["Tuesday, 7th of April, 2026"],
       payments_enabled: false,
       payment_gateway: "paystack",
       service_pricing: defaultPricing,
@@ -67,9 +68,26 @@ export async function GET() {
     .filter((p) => p.enabled !== false)
     .map((p) => ({ ...p, amount: Number(p.amount) }));
 
+  const fallbackTripDate = settings.trip_date ?? "Tuesday, 7th of April, 2026";
+  let tripDates: string[] = [fallbackTripDate];
+  if (settings.trip_dates) {
+    try {
+      const parsed = JSON.parse(settings.trip_dates);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        tripDates = parsed.map((d) => String(d).trim()).filter(Boolean);
+      }
+    } catch {
+      tripDates = [fallbackTripDate];
+    }
+  }
+  if (tripDates.length === 0) {
+    tripDates = [fallbackTripDate];
+  }
+
   return NextResponse.json(
     {
-      trip_date: settings.trip_date ?? "Tuesday, 7th of April, 2026",
+      trip_date: tripDates[0],
+      trip_dates: tripDates,
       payments_enabled: settings.payments_enabled === "true",
       payment_gateway: settings.payment_gateway ?? "paystack",
       service_pricing: activePricing,

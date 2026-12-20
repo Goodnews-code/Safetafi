@@ -18,7 +18,7 @@ export async function GET() {
   const { data, error } = await supabase
     .from("app_settings")
     .select("key, value")
-    .in("key", ["trip_date", "payments_enabled", "service_pricing", "payment_gateway", "trip_direction", "return_pickup_points", "return_pricing"]);
+    .in("key", ["trip_date", "trip_dates", "payments_enabled", "service_pricing", "payment_gateway", "trip_direction", "return_pickup_points", "return_pricing"]);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -51,8 +51,25 @@ export async function GET() {
     { id: "ikorodu", label: "Ikorodu", amount: 12500, icon: "location_on", enabled: true },
   ];
 
+  const fallbackTripDate = settings.trip_date ?? "Tuesday, 7th of April, 2026";
+  let tripDates: string[] = [fallbackTripDate];
+  if (settings.trip_dates) {
+    try {
+      const parsed = JSON.parse(settings.trip_dates);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        tripDates = parsed.map((d) => String(d).trim()).filter(Boolean);
+      }
+    } catch {
+      tripDates = [fallbackTripDate];
+    }
+  }
+  if (tripDates.length === 0) {
+    tripDates = [fallbackTripDate];
+  }
+
   return NextResponse.json({
-    trip_date: settings.trip_date ?? "Tuesday, 7th of April, 2026",
+    trip_date: tripDates[0],
+    trip_dates: tripDates,
     payments_enabled: settings.payments_enabled === "true",
     payment_gateway: settings.payment_gateway ?? "paystack",
     service_pricing: settings.service_pricing ? JSON.parse(settings.service_pricing) : defaultPricing,
@@ -69,12 +86,24 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { trip_date, payments_enabled, service_pricing, payment_gateway, trip_direction, return_pickup_points, return_pricing } = body;
+  const { trip_date, trip_dates, payments_enabled, service_pricing, payment_gateway, trip_direction, return_pickup_points, return_pricing } = body;
   const supabase = getSupabase();
 
   const upserts = [];
 
-  if (trip_date !== undefined) {
+  if (trip_dates !== undefined) {
+    if (!Array.isArray(trip_dates)) {
+      return NextResponse.json({ error: "trip_dates must be an array" }, { status: 400 });
+    }
+    const cleanedDates = trip_dates
+      .map((d: unknown) => String(d).trim())
+      .filter(Boolean);
+    if (cleanedDates.length === 0) {
+      return NextResponse.json({ error: "At least one trip date is required" }, { status: 400 });
+    }
+    upserts.push({ key: "trip_dates", value: JSON.stringify(cleanedDates) });
+    upserts.push({ key: "trip_date", value: cleanedDates[0] });
+  } else if (trip_date !== undefined) {
     upserts.push({ key: "trip_date", value: String(trip_date) });
   }
   if (payments_enabled !== undefined) {

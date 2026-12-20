@@ -31,7 +31,7 @@ export default async function TripControlPage() {
               Trip Control
             </h2>
             <p className="text-slate-500 font-medium text-sm md:text-base mt-1">
-              Manage the active trip date and open or pause payment access.
+              Manage active trip dates and open or pause payment access.
             </p>
           </div>
         </header>

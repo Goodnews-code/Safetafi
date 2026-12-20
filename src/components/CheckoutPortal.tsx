@@ -89,6 +89,7 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
   const [selectedGateway, setSelectedGateway] = useState<"paystack" | "monnify" | "muvmonie" | "both">("paystack");
   const [tripDirection, setTripDirection] = useState<"to_campus" | "from_campus">("to_campus");
+  const [tripDates, setTripDates] = useState<string[]>([]);
   const [serviceOptions, setServiceOptions] = useState<ServiceOption[]>(DEFAULT_SERVICE_OPTIONS);
   const [returnPickupOptions, setReturnPickupOptions] = useState<PickupPoint[]>(DEFAULT_RETURN_PICKUP_POINTS);
   const [returnPricingOptions, setReturnPricingOptions] = useState<ServiceOption[]>(DEFAULT_RETURN_PRICING);
@@ -113,16 +114,25 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
         const dir: "to_campus" | "from_campus" = data.trip_direction || "to_campus";
         const liveReturnPickup: PickupPoint[] = data.return_pickup_points || [];
         const liveReturnPricing: ServiceOption[] = data.return_pricing || [];
+        const liveDates: string[] =
+          Array.isArray(data.trip_dates) && data.trip_dates.length > 0
+            ? data.trip_dates
+            : data.trip_date
+              ? [data.trip_date]
+              : [];
 
         setPaymentsEnabled(data.payments_enabled ?? false);
         setSelectedGateway(data.payment_gateway || "paystack");
         setTripDirection(dir);
+        if (liveDates.length > 0) setTripDates(liveDates);
         if (livePricing.length > 0) setServiceOptions(livePricing);
         if (liveReturnPickup.length > 0) setReturnPickupOptions(liveReturnPickup);
         if (liveReturnPricing.length > 0) setReturnPricingOptions(liveReturnPricing);
 
         setDetails((prev) => {
-          const tripDate = data.trip_date ?? prev.date;
+          const tripDate = liveDates.includes(prev.date)
+            ? prev.date
+            : (liveDates[0] ?? data.trip_date ?? prev.date);
           if (dir === "from_campus") {
             const firstPickup = liveReturnPickup[0]?.label || "Campus Gate";
             const matchedPickup = liveReturnPickup.find((p) => p.label === prev.service)?.label || firstPickup;
@@ -152,7 +162,9 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
       })
       .catch(() => {
         // Keep defaults if API fails
-        setDetails((prev) => ({ ...prev, date: "Tuesday, 7th of April, 2026" }));
+        const fallback = "Tuesday, 7th of April, 2026";
+        setTripDates([fallback]);
+        setDetails((prev) => ({ ...prev, date: fallback }));
       })
       .finally(() => setSettingsLoading(false));
   }, []);
@@ -411,12 +423,28 @@ export default function CheckoutPortal({ onClose }: { onClose?: () => void }) {
                 </div>
                 <div>
                   <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Schedule Date</label>
-                  <div className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold text-slate-700 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-[#E7B036] text-sm">calendar_today</span>
+                  <div className="relative w-full bg-slate-50 border border-slate-100 rounded-2xl flex items-center">
+                    <span className="material-symbols-outlined text-[#E7B036] text-sm pl-5 pointer-events-none">calendar_today</span>
                     {settingsLoading ? (
-                      <span className="text-slate-300 animate-pulse text-sm">Loading...</span>
+                      <span className="px-3 py-4 text-slate-300 animate-pulse text-sm font-bold">Loading...</span>
                     ) : (
-                      <span>{details.date}</span>
+                      <>
+                        <select
+                          required
+                          value={details.date}
+                          onChange={(e) => setDetails({ ...details, date: e.target.value })}
+                          className="w-full bg-transparent pl-3 pr-10 py-4 rounded-2xl outline-none focus:ring-4 focus:ring-blue-100 focus:border-[#100287] transition-all font-bold text-slate-700 appearance-none cursor-pointer"
+                        >
+                          {(tripDates.length > 0 ? tripDates : [details.date].filter(Boolean)).map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="material-symbols-outlined text-slate-400 text-lg pr-4 pointer-events-none absolute right-0">
+                          expand_more
+                        </span>
+                      </>
                     )}
                   </div>
                 </div>

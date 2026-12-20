@@ -23,6 +23,11 @@ export default function Sidebar({ handleLogout }: SidebarProps) {
       label: "Trip Control",
       icon: "tune",
     },
+    {
+      href: "/admin/dashboard/payment-provider",
+      label: "Payment Provider",
+      icon: "shield_lock",
+    },
   ];
 
   return (
